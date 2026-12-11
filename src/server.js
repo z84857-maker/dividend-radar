@@ -3,7 +3,8 @@ import './env.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { refreshDaily, refreshThemes, rescore, mode, priceSource, DATA_VERSION } from './pipeline.js';
+import { refreshDaily, refreshThemes, rescore, mode, priceSource, DATA_VERSION, configError } from './pipeline.js';
+import { windowSummary, WINDOWS } from './performance.js';
 import { loadConfig, loadState, saveState, loadSnapshots, effectiveScoring, resetData } from './store.js';
 import { nowET, isTradingDay, lastCompletedSession } from './calendar.js';
 import { aiEnabled } from './ai.js';
@@ -27,7 +28,7 @@ async function run(kind, reason) {
 
 // ---------- scheduler ----------
 function schedulerTick() {
-  if (process.env.SCHEDULER === 'off' || busy) return;
+  if (process.env.SCHEDULER === 'off' || busy || configError()) return;
   const cfg = loadConfig(), st = loadState(cfg);
   const et = nowET();
   const dailyAt = process.env.DAILY_REFRESH_ET || '16:45';
@@ -49,7 +50,9 @@ function schedulerTick() {
 function staleFlags(st, scoring) {
   const flags = [];
   const session = lastCompletedSession();
-  if (mode() === 'live' && st.lastDaily && st.lastDaily.asOf < session) flags.push(`Rankings are from ${st.lastDaily.asOf}; latest session is ${session} — refresh pending`);
+  if (mode() === 'live' && st.lastDaily && st.lastDaily.asOf < session) flags.push(`Rankings are from ${st.lastDaily.asOf}; latest session is ${session}${st.lastRefreshError ? '' : ' — refresh pending'}`);
+  if (st.lastRefreshError) flags.push(`Last refresh failed (${st.lastRefreshError.reason}) at ${st.lastRefreshError.at.slice(0, 16).replace('T', ' ')} UTC — showing the last good rankings from ${st.lastDaily?.asOf}`);
+  if (st.lastThemes?.error && !st.lastThemes.error.partial) flags.push(`Emerging-theme scan failed on ${st.lastThemes.error.asOf}; showing verified results from ${st.lastThemes.asOf}`);
   if (st.lastThemes && daysBetween(st.lastThemes.at.slice(0, 10), nowET().date) > scoring.staleness.themesMaxDays) flags.push('Emerging-theme scan is more than 9 days old');
   return flags;
 }
@@ -66,7 +69,7 @@ async function api(req, res, url) {
   if (p === '/api/state') {
     const snaps = loadSnapshots();
     return ok(res, {
-      mode: mode(), priceSource: mode() === 'live' ? priceSource() : null, ai: aiEnabled(), busy, lastDaily: st.lastDaily, lastThemes: st.lastThemes, staleness: staleFlags(st, scoring),
+      mode: mode(), configError: configError(), lastRefreshError: st.lastRefreshError || null, priceSource: mode() === 'live' ? priceSource() : null, ai: aiEnabled(), busy, lastDaily: st.lastDaily, lastThemes: st.lastThemes, staleness: staleFlags(st, scoring),
       demoDay: st.demo?.day, scheduler: process.env.SCHEDULER !== 'off', dailyAt: process.env.DAILY_REFRESH_ET || '16:45',
       coverage: { watchlist: st.watchlist.map((w) => ({ ticker: w.ticker, name: w.name, sector: w.sector, type: w.type })), sectors: [...new Set(st.watchlist.map((w) => w.sector))],
         themes: (cfg.themes.themes || []).map((t) => ({ id: t.id, name: t.name, tickers: t.companies.map((c) => c.ticker) })), loadedTickers: Object.keys(snaps).filter((k) => !k.startsWith('__')).length },
@@ -92,7 +95,18 @@ async function api(req, res, url) {
     });
   }
   if (p === '/api/changes') return ok(res, { changes: st.changes.slice(0, 200), refreshLog: st.refreshLog.slice(0, 30) });
-  if (p === '/api/picks') return ok(res, { picks: st.picks.slice().reverse(), benchmark: cfg.watchlist.benchmark });
+  if (p === '/api/picks') {
+    const picks = (st.picks || []).filter((x) => !x.mode || x.mode === mode());
+    return ok(res, { mode: mode(), picks: picks.slice().reverse(), summary: windowSummary(picks), windows: WINDOWS, benchmark: cfg.watchlist.benchmark,
+      convention: 'Entry is the closing price on the first trading session after a pick is published. The entry date, entry price and SPY close on that same session are saved once and never changed. Returns use one split-adjusted price basis; cash dividends with ex-dates after entry are added once and not reinvested, for both the stock and SPY. Both are measured over identical sessions; if a price bar or dividend data is missing the result is shown as unavailable.' });
+  }
+  if (p === '/api/sources') {
+    const snaps = loadSnapshots();
+    const rows = st.watchlist.map((w) => ({ ticker: w.ticker, name: w.name, inputs: snaps[w.ticker]?.inputs || null, sources: snaps[w.ticker]?.sources || [], errors: snaps[w.ticker]?.dataErrors || [] }));
+    const mk = snaps.__market || {};
+    return ok(res, { mode: mode(), asOf: st.lastDaily?.asOf, rows, benchmark: { status: mk.benchmark?.status, lastBar: mk.benchmark?.history?.at(-1)?.d },
+      sectors: Object.fromEntries(Object.entries(mk.sectors || {}).map(([k, v]) => [k, { etf: v.etf, status: v.status, lastBar: v.history?.at(-1)?.d, note: v.note }])) });
+  }
   if (p === '/api/config') return ok(res, { scoring, defaults: cfg.scoring, overrides: st.weightOverrides, sectors: Object.keys(cfg.watchlist.sectorEtfs) });
 
   if (req.method === 'POST' && p === '/api/watchlist') {
@@ -125,6 +139,7 @@ async function api(req, res, url) {
   if (req.method === 'POST' && p === '/api/refresh') {
     const b = await readBody(req);
     const kind = ['daily', 'themes', 'all'].includes(b.scope) ? b.scope : 'all';
+    if (configError()) return ok(res, { error: configError() }, 400);
     try { return ok(res, await run(kind, 'manual refresh button')); } catch (e) { return ok(res, { error: e.message }, 500); }
   }
   if (req.method === 'POST' && p === '/api/reset' && mode() === 'demo') { resetData(); await run('all', 'demo reset'); return ok(res, { reset: true }); }
@@ -143,10 +158,9 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); ok(res, { error: e.message }, 500); }
 });
 
-const st0 = loadState(loadConfig());
-if (st0.lastDaily && st0.lastDaily.mode !== mode()) { console.log(`Data mode changed (${st0.lastDaily.mode} → ${mode()}) — clearing old ${st0.lastDaily.mode} rankings and picks`); resetData(); }
-const st1 = loadState(loadConfig());
-if (!st1.lastDaily || (mode() === 'live' && (st1.lastDaily.dataVersion !== DATA_VERSION || st1.lastDaily.asOf < lastCompletedSession()))) {
+const st1 = loadState(loadConfig()); // also migrates the old single-file layout into data/<mode>/
+if (configError()) console.error(`CONFIGURATION ERROR: ${configError()}\nThe dashboard will start but will not refresh until this is fixed.`);
+else if (!st1.lastDaily || st1.lastDaily.dataVersion !== DATA_VERSION || (mode() === 'live' && st1.lastDaily.asOf < lastCompletedSession())) {
   console.log('First run — building initial rankings (live mode takes a minute or two)…');
   try { await run('all', 'first run'); } catch (e) { console.error('First refresh failed:', e.message, '— the app will still start; press Refresh to retry.'); }
 }

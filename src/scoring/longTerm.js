@@ -57,12 +57,15 @@ export function scoreLongTerm(s, cfg, dividendResult) {
   add('margins', ramp(om, R.margins.level.zero, R.margins.level.full) * R.margins.level.share + ramp(om - om0, R.margins.trend.zero, R.margins.trend.full) * R.margins.trend.share,
     om, { operatingMargin: round(om, 4), threeYearsAgo: round(om0, 4), change: round(om - om0, 4) }, `${R.margins.level.share * 100}% on operating margin (0 → 0, ${R.margins.level.full * 100}% → full); ${R.margins.trend.share * 100}% on 3-yr change (−5pp → 0, +5pp → full).`);
 
-  const fcfTTM = (ttm.ocf ?? last.ocf) - (ttm.capex ?? last.capex);
-  const revTTM = ttm.revenue ?? last.revenue;
+  // one coherent period: aligned TTM if every field shares it, otherwise the latest fiscal year for all fields
+  const P = ttm.ocf != null && ttm.capex != null && ttm.revenue != null ? ttm : last;
+  const fcfTTM = P.ocf - P.capex;
+  const revTTM = P.revenue;
+  out.period = P === ttm ? { basis: s.financials?.ttmBasis || 'ttm', end: s.financials?.ttmEnd || null, note: s.financials?.ttmNote || null } : { basis: 'fiscal-year', end: `FY${last.fy}`, note: 'Trailing figures unavailable; latest fiscal year used for every ratio.' };
   const fcfM = fcfTTM / revTTM;
   add('fcf', ramp(fcfM, R.fcf.zero, R.fcf.full), fcfM, { fcfTTM, revenueTTM: revTTM }, `FCF ÷ revenue (TTM): 0% → 0, ≥${R.fcf.full * 100}% → full.`);
 
-  const debt = s.balance?.totalDebt ?? last.totalDebt ?? null, cash = s.balance?.cash ?? last.cash ?? null;
+  const debt = s.balance?.totalDebt ?? null, cash = s.balance?.cash ?? null; // unknown debt stays missing, never 0
   if (debt == null || cash == null) { add('balanceSheet', null, null, null, 'Needs total debt and cash'); out.missing.push('debt/cash'); }
   else {
     const netDebt = debt - cash;
@@ -78,7 +81,7 @@ export function scoreLongTerm(s, cfg, dividendResult) {
       gms.at(-1), { grossMargin: round(gms.at(-1), 4), grossMarginStdev: round(sd, 4), years: gms.length }, `Proxy for pricing power: gross margin (${C.grossMargin.zero * 100}% → 0, ${C.grossMargin.full * 100}% → full) and its stability over 4 yrs.`);
   } else { add('competitive', null, null, null, 'Needs gross profit'); out.missing.push('gross profit'); }
 
-  const equity = s.balance?.equity ?? last.equity;
+  const equity = s.balance?.equity ?? null;
   if (equity != null && debt != null && cash != null) {
     const ic = equity + debt - cash;
     const roic = ic > 0 ? (last.operatingIncome * (1 - R.reinvestment.taxRate)) / ic : null;
@@ -89,11 +92,13 @@ export function scoreLongTerm(s, cfg, dividendResult) {
   } else { add('reinvestment', null, null, null, 'Needs equity'); out.missing.push('equity'); }
 
   const V = R.valuation;
-  const ev = s.marketCap + (debt ?? 0) - (cash ?? 0);
-  const ig = impliedGrowth(ev, fcfTTM, V.discountRate, V.terminalGrowth, V.years);
+  const ev = debt != null && cash != null ? s.marketCap + debt - cash : null;
+  const ig = ev != null ? impliedGrowth(ev, fcfTTM, V.discountRate, V.terminalGrowth, V.years) : null;
   const fcfG = cagr(first.ocf - first.capex, last.ocf - last.capex, 3);
   const achieved = Math.max(revG ?? -1, fcfG ?? -1);
-  if (ig == null) {
+  if (ev == null) {
+    add('valuation', null, null, { note: 'Debt or cash unknown — enterprise value cannot be computed' }, 'Reverse DCF needs enterprise value (market cap + debt − cash).');
+  } else if (ig == null) {
     add('valuation', 0.15, null, { ev, fcfTTM, note: 'FCF ≤ 0 — reverse DCF not possible; valuation rests on future profitability' }, 'Reverse DCF needs positive FCF.');
     out.flags.push({ level: 'warn', text: 'Negative FCF: valuation cannot be anchored to cash flow' });
   } else {
@@ -124,12 +129,12 @@ export function scoreLongTerm(s, cfg, dividendResult) {
   out.metrics = { revenueCagr3y: revG, operatingMargin: om, fcfMargin: fcfM, impliedGrowth: ig, achievedGrowth: achieved, roic: out.factors.find((f) => f.key === 'reinvestment')?.value, marketCap: s.marketCap, paysDividend: dividendResult?.category === 'ranked' || dividendResult?.category === 'separate' };
   out.narrative = {
     growth: `Revenue compounded ${revG != null ? (revG * 100).toFixed(1) + '%' : 'n/a'}/yr (FY${first.fy}–FY${last.fy}); operating margin ${(om * 100).toFixed(1)}% (${om - om0 >= 0 ? '+' : ''}${((om - om0) * 100).toFixed(1)}pp over 3 yrs). ${last.rnd ? `R&D is ${((last.rnd / last.revenue) * 100).toFixed(1)}% of revenue.` : ''}`.trim(),
-    expectations: ig == null ? 'Free cash flow is negative, so the price is a bet on future margins rather than current cash generation.' : `At an EV of $${(ev / 1e9).toFixed(1)}B the price implies ~${(ig * 100).toFixed(1)}%/yr FCF growth for ${V.years} years (vs ${(achieved * 100).toFixed(1)}% achieved recently).`,
+    expectations: ev == null ? 'Enterprise value unavailable (debt or cash unknown).' : ig == null ? 'Free cash flow is negative, so the price is a bet on future margins rather than current cash generation.' : `At an EV of $${(ev / 1e9).toFixed(1)}B the price implies ~${(ig * 100).toFixed(1)}%/yr FCF growth for ${V.years} years (vs ${(achieved * 100).toFixed(1)}% achieved recently).`,
     risks: [
       ig != null && ig - achieved > 0.03 ? 'Valuation already assumes faster growth than the company has delivered' : null,
       om - om0 < -0.02 ? 'Operating margin has been contracting' : null,
       revG != null && revG < 0.03 ? 'Low top-line growth limits compounding' : null,
-      debt - cash > 3 * Math.max(fcfTTM, 1) ? 'Leverage above 3× FCF reduces flexibility' : null,
+      debt != null && cash != null && debt - cash > 3 * Math.max(fcfTTM, 1) ? 'Leverage above 3× FCF reduces flexibility' : null,
     ].filter(Boolean),
   };
   return out;

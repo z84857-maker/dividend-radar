@@ -131,9 +131,45 @@ Only nonfinancial operating companies are ranked. Banks, REITs and insurers are 
 
 **Long-term:** revenue growth, operating margin level and trend, FCF margin, net debt ÷ FCF, gross-margin level and stability (moat proxy), ROIC, and a reverse-DCF valuation that compares the growth the price implies with the growth actually achieved. Non-payers compete on the same base. A strong dividend (score ≥70) adds at most +5 points. Each finalist is compared with its peers.
 
-**Short-term:** catalysts within 8 weeks (each labeled **Confirmed** or **Speculative**), the latest EPS surprise and guidance, 20/60-day return vs. the sector ETF, the volume trend, ATR volatility, and the market regime. Hard filters: $50M/day liquidity and 90 days of price history. A −10 penalty applies when the stock already ran ahead of its catalyst. Each pick shows its main downside risk and an invalidation level.
+**Short-term:** upcoming catalysts within 8 weeks, recent developments, the latest EPS surprise, 20/60-day return vs. the sector ETF, the volume trend, ATR volatility, and the market regime. Hard filters: $50M/day liquidity and 90 days of price history. A −10 penalty applies when the stock already ran ahead of its catalyst. Each pick shows its main downside risk and an invalidation level.
 
-**Emerging themes:** cited evidence of demand (contracts, spending, adoption, investment, falling costs) with recency decay, plus growth in SEC filing mentions; scale from a sourced market size; and adoption risks. Each theme lists 2–4 companies with how they earn money, exposure (**Unknown** until you add a disclosed figure and its source), milestones, and valuation and execution risk. Edit `config/themes.json` to add sourced evidence.
+- An earnings date is **Confirmed** only when a company release or 8-K states it. A provider calendar date is **Estimated** however close it is, and earns 35% of the catalyst points.
+- Developments come from 8-K filings: guidance raised or lowered (Item 2.02 text), material contracts (Item 1.01, material only if the stated value is ≥ 1% of revenue), contract terminations (1.02), restructuring (2.05), impairments (2.06), and late-filing notices (NT 10-Q/10-K). The disclosure text is read before a direction is assigned; filing metadata alone only marks a *possible* event worth 0 points. Negative events subtract points; ambiguous ones add nothing.
+- The filing, the press release and news coverage of one event are merged into one event with several sources.
+- Events published after the ranking date are ignored. The stock page and "What changed?" show each matched event, its source and its exact point contribution. Windows and weights are in `config/scoring.json` → `shortTerm.rules`.
+
+**Emerging themes:** a theme is ranked only when at least **two independent publishers** have reported dated, primary-source evidence, each recorded with metric, value, unit, date, publisher and URL. Reprints of the same event (same `eventKey`) count once. SEC 10-K mention counts are divided by total 10-K volume and used only as a supporting signal (15% of the demand factor). Market size and company exposure stay **Unknown** until a source is added. Each company lists how it earns from the theme, its next milestone and its main execution risk. The weekly scan puts candidate themes in a **review queue**; a candidate is promoted only after it passes the same checks. If a scan fails, the last verified results stay up with the scan date and error.
+
+Seeded themes (sources in `config/themes.json`): AI data-center power and cooling (DOE/LBNL 2024 report and 2025 update; Vertiv Q3 2026 results) and grid-scale energy storage (EIA Today in Energy, Mar 2025 and Aug 2026; BloombergNEF 2025 battery price survey).
+
+## Data validation and eligibility
+
+Every input a ranking depends on carries a status, its source, its observation date (last price bar or financial period end) and when it was fetched. Statuses: `ok`, `empty` (the provider answered with no records), `missing`, `stale`, `unavailable`, `invalid`, `rate_limited`. A rate-limited or failed dividend request is never read as "pays no dividend".
+
+Requests have a 15-second timeout and two retries with backoff (Retry-After is honored). A cached response is reused only within its freshness window and keeps its original timestamp. If a refresh fails for one input, the last good value is kept and shown as *retained* with its original date. If the benchmark or most prices fail, the whole refresh is rejected and the previous rankings stay up, flagged as stale.
+
+Eligibility checks before a stock can be a finalist (thresholds in `config/scoring.json` → `eligibility`):
+
+| Category | Required |
+|---|---|
+| Short-term | Current stock prices (≤ 2 trading days old), ≥ 90 days of history, current SPY prices, and a current sector-ETF series (no fallback to SPY) |
+| Dividends | Current prices, a verified regular dividend from the provider within 200 days (SEC-derived historical estimates do not count), and payout/coverage financials for a period ending within 200 days |
+| Long-term | Fundamentals and a balance sheet for periods ending within 200 days, and a market cap. Unknown debt is missing, never zero |
+
+Every ratio uses one period. Trailing-12-month figures are used only when every input's latest period ends on the same date; otherwise the latest common fiscal year is used for all of them, and the page says so. A newer fact (a share count, a price) cannot make old financials count as current.
+
+Each view shows the market date and how many stocks were scanned, passed the data checks and were excluded, with the main reasons. The winner is labeled **Top-ranked on your watchlist**. The **Sources** page shows every input's status, date and source for every stock.
+
+Live mode (`DATA_MODE=live`) without `SEC_USER_AGENT` is a configuration error shown at the top of every page; the app does not fall back to demo data. Demo and live data are stored separately (`data/demo/`, `data/live/`); the watchlist and weights are shared in `data/settings.json`. The old single-file layout is migrated automatically on first start.
+
+## Track record methodology
+
+- **Entry:** the close on the first trading session after the pick is published. The entry date, entry price and SPY's close on that same session are saved once and never changed. A refresh failure, a missing bar or the provider's rolling history window never resets an entry. A pick whose entry session has not arrived stays *pending*.
+- **Older records:** entries saved by earlier versions are kept. They are checked against price history when possible; if they cannot be verified they are flagged, never replaced with a newer price.
+- **Split-adjusted:** if the provider later restates prices for a split, the saved entry is rescaled by the detected split ratio.
+- **Dividends:** cash dividends with ex-dates after entry are added once and not reinvested, for the stock and for SPY: return = (end price + dividends) ÷ entry − 1. Dividends are stored with the pick, so they survive after the provider's history window moves on.
+- **Same sessions:** the stock and SPY are measured from the same entry session to the same end session. If either lacks a bar, or dividend data could not be loaded, the result says *unavailable*.
+- **Windows:** 1, 4 and 8 weeks for short-term picks; 1, 3 and 5 years for long-term and dividend picks; plus return since entry. Each window is fixed once it matures. The page shows sample sizes and how many picks beat SPY. Picks that drop out of the rankings stay in the record. Demo picks never appear in live results.
 
 ## Customize
 
@@ -143,12 +179,30 @@ Only nonfinancial operating companies are ranked. Banks, REITs and insurers are 
 
 ## Verification (`npm test`)
 
-1. A falling share price raises dividend yield without changing payout or FCF coverage; the driver reads "lower share price".
-2. A dividend cut drops the stock out of the #1 dividend spot, applies the consistency penalty, and appears in the change feed with its drivers.
-3. A non-dividend payer takes the long-term top spot with no penalty.
-4. Missing data gives "No qualifying pick" in the short, long and dividend views.
+30 tests, all with fictional fixtures (no network):
 
-There are also tests for specials exclusion, negative denominators, bank/REIT separation, configurable weights changing the ranking, pick return including dividends vs. the benchmark, reverse DCF, and the live-data parsers.
+1. A falling share price raises dividend yield without changing payout or FCF coverage.
+2. A dividend cut drops the stock from the #1 dividend spot and appears in "What changed?" with its drivers.
+3. A non-dividend payer can take the long-term top spot with no penalty.
+4. Missing data gives "No qualifying pick", with counts and exclusion reasons.
+5. Stale prices exclude a stock from every category.
+6. Stale cash flow hidden by newer revenue falls back to one fiscal year; a newer share count does not make old financials current.
+7. Live mode without credentials is a configuration error.
+8. A rate-limited dividend endpoint is reported as `rate_limited` and blocks dividend picks; it is not treated as "no dividend".
+9. An empty dividend response is "no regular dividend".
+10. An old pick whose entry is outside the history window keeps its entry and is flagged.
+11. A missing SPY bar makes that window unavailable instead of comparing different sessions.
+12. A split combined with a dividend: one split-adjusted basis, dividend counted once.
+13. An unconfirmed earnings date within 21 days is Estimated and earns partial credit.
+14. Duplicate 8-K coverage (filing, press release, news) counts as one event.
+15. A catalyst published after the cutoff is ignored for scoring and the change feed.
+16. A theme citing the same event twice does not reach two independent sources.
+
+Also covered: retained data on a failed refresh, demo/live isolation, specials exclusion, negative denominators, bank/REIT separation, configurable weights, reverse DCF, the market outlook and the live parsers.
+
+### What the tests do not verify
+
+The tests run on fixtures. Against live sources, these need checking on a real refresh: FMP and Nasdaq response formats (they are unofficial or plan-limited and can change); SEC 8-K text classification on real filings (the guidance and contract patterns are keyword rules and will miss some wording); earnings-date announcements in exhibits with unusual formatting; and SEC full-text search counts used for theme attention.
 
 ## Layout
 
@@ -158,12 +212,16 @@ src/
   server.js      HTTP API + static files + scheduler
   pipeline.js    fetch → score → rank → diff → explain → save picks → track performance
   scoring/       dividend.js · longTerm.js · shortTerm.js · themes.js   (pure functions)
-  providers/     demo.js (synthetic) · live.js (SEC EDGAR + FMP)
+  providers/     demo.js (synthetic) · live.js (SEC EDGAR + FMP) · catalysts.js (8-K events)
+  net.js         fetch with statuses, timeouts, retries, cache windows
+  eligibility.js category data checks
+  catalysts.js   event classification, de-duplication, scoring
+  performance.js locked entries, windows, benchmark comparison
   ai.js          optional Claude summaries; rule-based fallback
   calendar.js    NYSE trading days
 public/      index.html · app.js · styles.css   (no build step)
 test/        scenarios.test.js
-data/        state.json · snapshots.json · cache/   (created at runtime)
+data/        settings.json · demo/ · live/ · cache/   (created at runtime)
 ```
 
 ## Credits
@@ -176,8 +234,8 @@ The design borrows ideas from these MIT-licensed projects (no code copied verbat
 
 ## Known limits
 
-- Live mode needs FMP and SEC access. Earnings dates within 21 days are treated as confirmed; later ones are marked estimated.
-- Guidance direction comes from the provider or the demo script. Pulling it from 8-K Item 2.02 text with AI is the natural next step.
+- Live mode needs SEC access; FMP's free plan covers a limited set of symbols, and Nasdaq.com/Yahoo are unofficial fallbacks.
+- 8-K classification uses keyword rules on the disclosure text. Unclear wording is left unscored rather than guessed.
 - Bank and REIT dividend scoring isn't implemented yet; they are listed separately.
 - The benchmark is SPY price plus dividends, a proxy for the S&P 500 total-return index.
 - Theme market sizes and company exposure must be added with sources; the app never guesses them.

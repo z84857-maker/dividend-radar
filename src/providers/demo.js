@@ -140,37 +140,57 @@ export function demoSnapshot(entry, asOf, ctx) {
   for (const y of annual) y.dividendsPaid = a.y ? divTTM / (1 + a.dg) ** (fyEnd - y.fy + 0.5) : 0;
   const ttm = { revenue: L.revenue * ttmScale, operatingIncome: L.operatingIncome * ttmScale, netIncome: L.netIncome * ttmScale, ocf: L.ocf * ttmScale, capex: L.capex * ttmScale, dividendsPaid: divTTM };
 
-  // earnings
+  // earnings + events (same schema as the live catalyst feed; every demo event is marked synthetic)
   const er = rng(`earn:${t}:${asOf.slice(0, 7)}`);
   const lastEarn = addDays(asOf, -(5 + Math.floor(rng(`e:${t}`)() * 80)));
-  let surprise = round(er.normal() * 0.05, 4), guidance = er.pick(['raised', 'maintained', 'maintained', 'none', 'lowered']);
+  let surprise = round(er.normal() * 0.05, 4);
   let lastDate = lastEarn;
   const evs = [];
+  const DIR = { dividend_cut: -1, price_shock: null, major_contract: 1 };
   for (const ev of script) {
     if (ev.ticker !== t) continue;
     const d = ctx.dayDates[ev.day];
     if (ev.surprise != null) { surprise = ev.surprise; lastDate = d; }
-    if (ev.guidance) guidance = ev.guidance;
-    evs.push({ date: d, type: ev.type, title: ev.title, url: null, demo: true });
+    const base = { id: `demo-${t}-${ev.day}`, publishedAt: d, eventDate: d, title: ev.title, url: null, demo: true, verification: 'verified-text', sources: [{ label: 'Synthetic demo event', url: null }] };
+    if (ev.guidance) evs.push({ ...base, type: ev.guidance === 'raised' ? 'guidance_raised' : 'guidance_lowered', direction: ev.guidance === 'raised' ? 1 : -1, material: true, quote: ev.title });
+    else if (ev.type === 'major_contract') evs.push({ ...base, type: 'major_contract', direction: 1, material: true, amount: a.rev * 1e9 * 0.03, quote: 'Multi-year production contract valued at roughly 3% of annual revenue (synthetic).' });
+    else evs.push({ ...base, type: ev.type, direction: DIR[ev.type] ?? null });
   }
   const nextEarn = tradingOnOrAfter(addDays(lastDate, 91));
-  const catalysts = [];
   const cr = rng(`cat:${t}`);
-  if (cr() < 0.25) catalysts.push({ date: tradingOnOrAfter(addDays(asOf, 10 + Math.floor(cr() * 30))), title: 'Investor day', kind: 'confirmed', source: null });
-  if (cr() < 0.2) catalysts.push({ date: tradingOnOrAfter(addDays(asOf, 15 + Math.floor(cr() * 30))), title: 'Rumored product announcement', kind: 'speculative', source: null });
+  const confirmedNext = cr() < 0.35 && daysBetweenSafe(asOf, nextEarn) <= 45;
+  const annDate = addDays(nextEarn, -21);
+  if (confirmedNext && annDate <= asOf) evs.push({ id: `demo-${t}-earn-ann`, type: 'earnings_date', title: `Company announces it will report results on ${nextEarn} (synthetic)`, publishedAt: annDate, eventDate: nextEarn, verification: 'confirmed', direction: null, demo: true, url: null, sources: [{ label: 'Synthetic demo press release', url: null }] });
+  else evs.push({ id: `demo-${t}-earn-est`, type: 'earnings_date', title: 'Next earnings report (provider estimate)', publishedAt: lastDate, eventDate: nextEarn, verification: 'estimated', direction: null, demo: true, url: null, sources: [{ label: 'Synthetic demo estimate', url: null }] });
+  if (cr() < 0.2) evs.push({ id: `demo-${t}-iday`, type: 'investor_day', title: 'Investor day (company-scheduled, synthetic)', publishedAt: addDays(asOf, -10), eventDate: tradingOnOrAfter(addDays(asOf, 12 + Math.floor(cr() * 30))), verification: 'confirmed', direction: null, demo: true, url: null, sources: [{ label: 'Synthetic demo press release', url: null }] });
+  const confirmed = evs.some((e) => e.type === 'earnings_date' && e.verification === 'confirmed');
+  const fetchedAt = new Date().toISOString();
+  const ok = (observedAt, extra = {}) => ({ status: 'ok', source: 'Synthetic demo data', observedAt, fetchedAt, note: null, basis: null, ...extra });
+  const ttmEnd = lastQuarterEnd(asOf);
 
   return {
     ticker: t, name: entry.name || t, sector: entry.sector, industry: entry.industry, type: entry.type || 'operating', peers: entry.peers || [],
-    demo: true, asOf, fetchedAt: new Date().toISOString(),
+    demo: true, asOf, fetchedAt,
     price: { last: last.c, date: last.d, history: hist },
     marketCap, sharesOut: shares,
-    balance: { totalDebt: netDebt + cash, cash, equity: L.revenue * 0.4 },
-    financials: { annual, ttm, fiscalYearEnd: `${fyEnd}-12-31`, filedAt: `${fyEnd + 1}-02-15` },
+    balance: { totalDebt: netDebt + cash, cash, equity: L.revenue * 0.4, asOf: ttmEnd },
+    financials: { annual, ttm, ttmEnd, ttmBasis: 'ttm', ttmNote: null, ttmDividend: ttm, ttmDividendEnd: ttmEnd, fiscalYearEnd: `${fyEnd}-12-31`, filedAt: `${fyEnd + 1}-02-15` },
     dividends,
-    earnings: { last: { date: lastDate, epsActual: null, epsEstimate: null, surprisePct: surprise, guidance }, next: { date: nextEarn, confirmed: daysBetweenSafe(asOf, nextEarn) <= 21 } },
-    catalysts, events: evs,
+    earnings: { last: { date: lastDate, epsActual: null, epsEstimate: null, surprisePct: surprise }, next: { date: nextEarn, status: confirmed ? 'confirmed' : 'estimated', confirmed } },
+    events: evs,
+    inputs: {
+      prices: ok(last.d), dividends: dividends.length ? ok(dividends.at(-1).exDate) : { ...ok(null), status: 'empty', note: 'No dividends on record' },
+      financials: ok(ttmEnd, { basis: 'ttm' }), dividendFinancials: ok(ttmEnd, { basis: 'ttm' }), balance: ok(ttmEnd, { basis: 'instant' }),
+      marketCap: ok(last.d), catalysts: ok(asOf),
+    },
+    dataErrors: [],
     sources: [{ label: 'Synthetic demo data (no real source)', url: null, asOf }],
   };
+}
+function lastQuarterEnd(asOf) {
+  const y = Number(asOf.slice(0, 4)), m = Number(asOf.slice(5, 7));
+  const q = [[3, '03-31'], [6, '06-30'], [9, '09-30'], [12, '12-31']].filter(([mm]) => mm < m - 1 || (mm === m - 1)).at(-1);
+  return q ? `${y}-${q[1]}` : `${y - 1}-12-31`;
 }
 const tradingOnOrAfter = (d) => (isTradingDay(d) ? d : nextTradingDay(d));
 const daysBetweenSafe = (a, b) => Math.round((toDate(b) - toDate(a)) / DAY);
@@ -179,7 +199,7 @@ export function demoSeries(t, asOf, ctx) {
   const script = SCRIPT.filter((e) => ctx.dayDates[e.day] && ctx.dayDates[e.day] <= asOf);
   const hist = priceSeries(t, asOf, script, ctx.dayDates);
   const divs = t === 'SPY' ? dividendsFor('SPY', ARCH.SPY, hist, asOf, [], {}) : [];
-  return { history: hist, dividends: divs };
+  return { status: 'ok', history: hist, dividends: divs, dividendStatus: 'ok', source: 'Synthetic demo data', fetchedAt: new Date().toISOString() };
 }
 
 /** Synthetic theme evidence — every item is labeled DEMO and links to a real SEC full-text search for the theme keywords. */
@@ -194,7 +214,9 @@ export function demoThemeEvidence(theme, asOf) {
   const y = Number(asOf.slice(0, 4));
   const base = 40 + r() * 200, g = 0.05 + r() * 0.5;
   const byYear = { [y - 3]: Math.round(base), [y - 2]: Math.round(base * (1 + g)), [y - 1]: Math.round(base * (1 + g) ** 2) };
-  return { evidence, filingMentions: { byYear, url: ui, apiUrl: url, demo: true }, tam: theme.tam?.usd ? theme.tam : { usd: Math.round(10 ** (9.5 + r() * 2)), source: null, demo: true } };
+  const totals = { [y - 3]: 7000, [y - 2]: 7100, [y - 1]: 7050 };
+  const share = Object.fromEntries(Object.keys(byYear).map((k) => [k, byYear[k] / totals[k]]));
+  return { evidence, filingMentions: { status: 'ok', byYear, totals, share, url: ui, apiUrl: url, demo: true } };
 }
 
 /** Synthetic macro series for demo mode (labeled demo in the UI). */

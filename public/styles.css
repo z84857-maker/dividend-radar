@@ -256,3 +256,16 @@ dl.plain { display: grid; grid-template-columns: 170px 1fr; gap: 12px 18px; marg
 dl.plain dt { font-weight: 600; } dl.plain dd { margin: 0; }
 .wchip.good b { color: var(--good); } .wchip.warn b { color: var(--warn); } .wchip.bad b { color: var(--bad); }
 @media (max-width: 800px) { .exrow, dl.plain, details.terms dl { grid-template-columns: 1fr; } }
+
+/* data validation */
+#config-error { background: var(--bad-soft); color: var(--bad); font-weight: 600; font-size: 13px; padding: 8px 14px; text-align: center; }
+.coverage { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: baseline; font-size: 13px; color: var(--ink2); margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--card); }
+.coverage details { flex-basis: 100%; }
+.coverage summary { cursor: pointer; color: var(--ink2); }
+.evlist li { margin-bottom: 8px; }
+.evlist .quote { font-style: italic; color: var(--ink2); margin-top: 2px; }
+.evtable td { vertical-align: top; }
+.chip.empty { background: var(--info-soft); color: var(--info); }
+.sumgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-bottom: 16px; }
+.sumgrid .mini { width: 100%; }
+.evtable { table-layout: auto; } .evtable td:last-child { white-space: normal; min-width: 160px; }

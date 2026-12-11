@@ -84,7 +84,8 @@ export function scoreDividend(s, cfg, asOf) {
 
   const price = s.price?.last;
   const fin = s.financials || {};
-  const ttm = fin.ttm || {};
+  // payout & coverage use one coherent period (see providers/live.js alignPeriods); fall back to the core TTM set
+  const ttm = fin.ttmDividend || fin.ttm || {};
   const annual = (fin.annual || []).slice().sort((a, b) => a.fy - b.fy);
 
   // 1. Yield ------------------------------------------------------------

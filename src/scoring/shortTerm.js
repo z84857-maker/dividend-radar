@@ -1,9 +1,10 @@
 // Short-term pick (1–8 weeks): catalysts, earnings/guidance, sector-relative momentum, volume, volatility,
 // market regime — minus a penalty when the stock already ran ahead of its catalyst.
 import { ramp, round, ret, sma, avgVolume, atrPct, realizedVol, lowestClose, daysBetween } from '../util.js';
+import { scoreCatalysts } from '../catalysts.js';
 
 export const ST_LABELS = {
-  catalyst: 'Catalyst', earnings: 'Earnings', relMomentum: 'Momentum',
+  catalyst: 'Catalyst', developments: 'Recent news', earnings: 'Earnings', relMomentum: 'Momentum',
   volume: 'Volume', volatility: 'Volatility', market: 'Market',
 };
 
@@ -26,31 +27,25 @@ export function scoreShortTerm(s, cfg, ctx) {
 
   const add = (key, fraction, value, details, rule) => out.factors.push({ key, label: ST_LABELS[key], weight: W[key], fraction, value, details, rule });
 
-  // Catalyst
-  const window = cfg.windowDays;
-  const cats = [...(s.catalysts || [])];
-  if (s.earnings?.next?.date) cats.push({ date: s.earnings.next.date, title: 'Quarterly earnings report', kind: s.earnings.next.confirmed ? 'confirmed' : 'speculative', source: s.earnings.next.source || null });
-  const upcoming = cats.map((c) => ({ ...c, inDays: daysBetween(asOf, c.date) })).filter((c) => c.inDays >= 1 && c.inDays <= window).sort((a, b) => a.inDays - b.inDays);
-  const lastEarnDays = s.earnings?.last?.date ? daysBetween(s.earnings.last.date, asOf) : null;
-  let catF = 0;
-  for (const c of upcoming) catF = Math.max(catF, c.kind === 'confirmed' ? R.catalyst.confirmed : R.catalyst.speculative);
-  const drift = lastEarnDays != null && lastEarnDays <= R.catalyst.postEarningsDriftDays && (s.earnings.last.surprisePct ?? 0) > 0;
-  if (drift) catF = Math.max(catF, R.catalyst.postEarningsDrift);
-  add('catalyst', catF, upcoming[0]?.inDays ?? null, { upcoming, postEarningsDrift: drift ? `Beat ${lastEarnDays} days ago — post-earnings drift window` : null },
-    `Confirmed event within ${window} days → full; speculative only → ${R.catalyst.speculative * 100}%; fresh earnings beat (≤${R.catalyst.postEarningsDriftDays} days) → ${R.catalyst.postEarningsDrift * 100}%.`);
+  // Catalysts (upcoming) and developments (recent, signed) — only verified events score; see src/catalysts.js
+  const cs = scoreCatalysts(s.events || [], asOf, cfg);
+  const show = (e) => ({ id: e.id, type: e.subtype || e.type, title: e.title, publishedAt: e.publishedAt, eventDate: e.eventDate || null, verification: e.verification, direction: e.direction, source: e.sources?.[0] || null, sources: e.sources || [], quote: e.quote || null, points: e.points ?? 0, reason: e.reason || null, inDays: e.inDays ?? null, ageDays: e.ageDays ?? null });
+  add('catalyst', cs.upcomingFraction, cs.best?.inDays ?? null, { upcoming: cs.upcoming.map(show), afterCutoff: cs.afterCutoff.map(show) },
+    `Best dated event within ${R.catalyst.upcomingDays} days: Confirmed by a company filing or IR release → full; provider-estimated date → ${R.catalyst.estimated * 100}%; unverified → 0.`);
+  out.factors.push({ key: 'developments', label: ST_LABELS.developments, weight: W.developments, fraction: cs.devFraction, value: cs.developments.length, signed: true,
+    details: { events: cs.developments.map(show) },
+    rule: `Verified events in the last ${R.developments.recentDays} days add or subtract points (guidance raised/lowered, material contracts, restructuring, impairment, contract terminations, late filings), halving every ${R.developments.halfLifeDays} days; net capped at ±${W.developments}. Unknown direction or unverified events → 0.` });
 
-  // Earnings & guidance
+  // Earnings surprise
   const L = s.earnings?.last;
-  if (L && daysBetween(L.date, asOf) <= R.earnings.lookbackDays) {
-    const sf = ramp(L.surprisePct ?? 0, R.earnings.surprise.zero, R.earnings.surprise.full);
-    const gf = R.earnings.guidance[L.guidance || 'none'];
-    add('earnings', sf * 0.5 + gf * 0.5, L.surprisePct, { reported: L.date, epsActual: L.epsActual, epsEstimate: L.epsEstimate, surprisePct: round(L.surprisePct, 4), guidance: L.guidance || 'not given' },
-      `Half on EPS surprise (−5% → 0, +10% → full); half on guidance (raised ${R.earnings.guidance.raised}, maintained ${R.earnings.guidance.maintained}, none ${R.earnings.guidance.none}, lowered 0). Only reports within ${R.earnings.lookbackDays} days.`);
-  } else add('earnings', 0.3, null, { note: 'No report in the last 90 days' }, 'No recent report → 30% neutral credit.');
+  if (L && daysBetween(L.date, asOf) <= R.earnings.lookbackDays && L.surprisePct != null) {
+    add('earnings', ramp(L.surprisePct, R.earnings.surprise.zero, R.earnings.surprise.full), L.surprisePct, { reported: L.date, epsActual: L.epsActual, epsEstimate: L.epsEstimate, surprisePct: round(L.surprisePct, 4), source: L.source || null },
+      `EPS vs consensus: −5% → 0, +10% → full. Only reports within ${R.earnings.lookbackDays} days.`);
+  } else add('earnings', R.earnings.neutral, null, { note: L?.date ? `Last report ${L.date}; no consensus estimate available` : 'No report in the last 90 days' }, `No usable surprise → ${R.earnings.neutral * 100}% neutral credit.`);
+  const upcoming = cs.upcoming;
 
   // Momentum vs sector
-  let sec = ctx.sectorHist?.[s.sector], benchLabel = ctx.sectorEtf?.[s.sector];
-  if (!(sec && sec.length > 60) && ctx.spy?.length > 60) { sec = ctx.spy; benchLabel = 'SPY (sector ETF unavailable)'; }
+  const sec = ctx.sectorHist?.[s.sector], benchLabel = ctx.sectorEtf?.[s.sector];
   const r20 = ret(h, 20), r60 = ret(h, 60);
   if (sec && sec.length > 60) {
     const rel20 = r20 - ret(sec, 20), rel60 = r60 - ret(sec, 60);
@@ -82,14 +77,15 @@ export function scoreShortTerm(s, cfg, ctx) {
   const relRun = out.factors.find((f) => f.key === 'relMomentum')?.details?.rel20d ?? 0;
   const extended = (r20 > E.ret20Above && relRun > E.relAbove) || (ma50 && last / ma50 - 1 > E.above50dma);
   if (extended) { score -= E.penalty; out.flags.push({ level: 'warn', text: `Already moved: +${(r20 * 100).toFixed(0)}% in 20 days, ${((last / ma50 - 1) * 100).toFixed(0)}% above 50-day average (−${E.penalty} pts)` }); }
-  if (!upcoming.length && !drift) out.flags.push({ level: 'info', text: `No dated catalyst inside ${window} days` });
+  if (!upcoming.length) out.flags.push({ level: 'info', text: `No dated catalyst inside ${R.catalyst.upcomingDays} days` });
+  for (const d of cs.developments.filter((x) => (x.points || 0) < 0)) out.flags.push({ level: 'warn', text: `${d.title} (${d.publishedAt}): ${d.points} pts` });
 
   // Risk & invalidation
   const swingLow = lowestClose(h, 20);
   const stop = Math.max(swingLow, last * (1 - 2 * (atr || 0.03)));
   out.risk = {
     downsideToStop: round(stop / last - 1, 4), stopLevel: round(stop, 2), ma50: round(ma50, 2),
-    invalidation: `It closes below $${stop.toFixed(2)}${L?.guidance === 'raised' ? ', or the raised guidance is walked back' : ''}${upcoming[0] ? `, or the ${upcoming[0].title.toLowerCase()} disappoints` : ''}.`,
+    invalidation: `It closes below $${stop.toFixed(2)}${upcoming[0] ? `, or the event on ${upcoming[0].eventDate} (${upcoming[0].title.toLowerCase()}) disappoints` : ''}.`,
     mainRisk: extended ? 'It already ran up before the event, so good news may be priced in.' : mk.details?.regime?.startsWith('risk-off') ? 'A weak market can drag it down regardless of its own news.' : atr > 0.04 ? 'It swings a lot day to day.' : 'The event may already be priced in.',
   };
   out.extended = !!extended;
@@ -97,6 +93,6 @@ export function scoreShortTerm(s, cfg, ctx) {
   const missingCore = out.factors.filter((f) => !f.available).map((f) => f.key);
   out.qualifies = !missingCore.length && out.score >= cfg.minScore;
   out.reason = missingCore.length ? `Missing: ${missingCore.join(', ')}` : out.score < cfg.minScore ? `Score ${out.score} below minimum ${cfg.minScore}` : null;
-  out.metrics = { return20d: r20, atr, nextCatalyst: upcoming[0] || null, extendedPenalty: extended ? E.penalty : 0 };
+  out.metrics = { return20d: r20, atr, nextCatalyst: upcoming[0] ? { title: upcoming[0].title, date: upcoming[0].eventDate, kind: upcoming[0].verification } : null, extendedPenalty: extended ? E.penalty : 0 };
   return out;
 }

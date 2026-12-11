@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { scoreDividend } from '../src/scoring/dividend.js';
 import { impliedGrowth } from '../src/scoring/longTerm.js';
-import { computeRankings, diffRankings, pickPerformance } from '../src/pipeline.js';
+import { computeRankings, diffRankings, retainOnFailure } from '../src/pipeline.js';
+import { updatePick, migratePick, windowSummary } from '../src/performance.js';
 import { normalizeDividends, annualAndTTM } from '../src/providers/live.js';
 import { addDays, iso } from '../src/util.js';
 import { nextTradingDay, isTradingDay } from '../src/calendar.js';
@@ -44,11 +45,24 @@ function snap(t, o = {}) {
     asOf: AS_OF, price: { last: hist.at(-1).c, date: hist.at(-1).d, history: hist }, marketCap: o.marketCap ?? 30e9,
     balance: { totalDebt: 2e9, cash: 1e9, equity: 8e9 },
     financials: o.financials === null ? null : { annual, ttm: { revenue: L.revenue, operatingIncome: L.operatingIncome, netIncome: o.netIncome ?? L.netIncome, ocf: o.ocf ?? L.ocf, capex: L.capex, dividendsPaid: o.dividendsPaid ?? 0 }, latestEnd: '2026-09-30' },
-    dividends: o.dividends ?? [], earnings: o.earnings ?? null, catalysts: o.catalysts ?? [], events: o.events ?? [],
+    dividends: o.dividends ?? [], earnings: o.earnings ?? null, events: o.events ?? [],
+    inputs: inputsFor(hist, o),
+  };
+}
+/** Input metadata as the live provider produces it: status, source, observation date (bar date / period end), fetch time. */
+function inputsFor(hist, o = {}) {
+  const ok = (observedAt, extra = {}) => ({ status: 'ok', source: 'fixture', observedAt, fetchedAt: `${AS_OF}T22:00:00Z`, note: null, ...extra });
+  const finEnd = o.finEnd ?? '2026-09-30';
+  const fin = o.financials === null ? { status: 'missing', note: 'not reported' } : ok(finEnd, { basis: 'ttm' });
+  const divs = o.dividends ?? [];
+  return {
+    prices: ok(hist.at(-1).d), dividends: o.dividendStatus ? { ...ok(null), status: o.dividendStatus } : divs.length ? ok(divs.at(-1).exDate) : { ...ok(null), status: 'empty' },
+    financials: fin, dividendFinancials: fin, balance: o.financials === null ? { status: 'missing' } : ok(finEnd), marketCap: ok(hist.at(-1).d), catalysts: ok(AS_OF), ...(o.inputs || {}),
   };
 }
 const market = () => ({ spy: history({ days: 300, start: 500, endPrice: 560 }), sectorHist: { Technology: history({ days: 300, start: 200, endPrice: 210 }) }, sectorEtf: { Technology: 'XLK' } });
 const wl = (...t) => t.map((ticker) => ({ ticker }));
+const newPick = (category, ticker, published) => migratePick({ v: 2, id: `${category}-${ticker}-${published}`, category, ticker, published, mode: 'demo', entry: { targetDate: nextTradingDay(published), status: 'pending' }, basis: { factor: 1 }, spyBasis: { factor: 1 }, dividends: {}, spyDividends: {}, windows: {} });
 
 // ---------------------------------------------------------------------------------------------
 test('1. a falling share price raises dividend yield WITHOUT improving dividend coverage', () => {
@@ -86,7 +100,7 @@ test('2. a dividend cut updates the dividend ranking (and shows in "What changed
 
   const cutDate = '2026-12-08';
   const cut = [...strong, { exDate: cutDate, amount: 0.45, kind: 'regular' }];
-  const after = { ...before, TSTX: snap('TSTX', { dividends: cut, dividendsPaid: 0.5e9, events: [{ date: cutDate, type: 'dividend_cut', title: 'Dividend cut 50%' }] }) };
+  const after = { ...before, TSTX: snap('TSTX', { dividends: cut, dividendsPaid: 0.5e9, events: [{ publishedAt: cutDate, eventDate: cutDate, type: 'dividend_cut', title: 'Dividend cut 50%', verification: 'verified-text', direction: -1 }] }) };
   const r2 = computeRankings(after, market(), scoring, AS_OF, wl('TSTX', 'TSTY'));
   const x = r2.details.TSTX.dividend;
   assert.equal(r2.dividend.top.ticker, 'TSTY', 'cutter loses the top spot');
@@ -126,8 +140,10 @@ test('4. missing data results in "No qualifying pick"', () => {
     assert.equal(r[cat].top, null, `${cat} should have no top pick`);
     assert.match(r[cat].noPick, /^No qualifying pick/);
   }
-  assert.match(r.details.TSTM.dividend.reason, /Missing required data/);
+  assert.match(r.details.TSTM.dividend.reason, /Excluded: .*financials missing|Missing required data/);
   assert.ok(r.details.TSTM.dividend.flags.some((f) => f.level === 'missing'));
+  assert.ok(r.long.counts.excluded === 2 && r.long.counts.scanned === 2, 'counts show scanned / excluded');
+  assert.match(r.long.noPick, /Main exclusion reasons: fundamentals missing/);
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -168,14 +184,19 @@ test('dividend weights are configurable and change the ranking', () => {
 
 test('pick performance includes dividends and compares with the benchmark over matching dates', () => {
   const published = '2026-11-02';
-  const series = { history: history({ days: 60, start: 100, endPrice: 110 }), dividends: [{ exDate: '2026-11-20', amount: 1, kind: 'regular' }] };
-  const bench = { history: history({ days: 60, start: 500, endPrice: 510 }), dividends: [] };
-  const p = pickPerformance({ entryDate: nextTradingDay(published) }, series, bench, AS_OF);
-  const entry = series.history.find((x) => x.d >= nextTradingDay(published));
-  assert.equal(p.entryDate, entry.d);
-  assert.ok(Math.abs(p.totalReturn - ((series.history.at(-1).c + 1) / entry.c - 1)) < 1e-4);
-  assert.equal(p.benchmark.from, p.entryDate);
-  assert.ok(p.excess > 0);
+  const series = { history: history({ days: 60, start: 100, endPrice: 110 }), dividends: [{ exDate: '2026-11-20', amount: 1, kind: 'regular' }], dividendStatus: 'ok' };
+  const bench = { history: history({ days: 60, start: 500, endPrice: 510 }), dividends: [], dividendStatus: 'ok' };
+  const p = updatePick(newPick('short', 'TSTP', published), series, bench, AS_OF);
+  const entry = series.history.find((x) => x.d === nextTradingDay(published));
+  assert.equal(p.entry.status, 'locked');
+  assert.equal(p.entry.date, entry.d);
+  assert.equal(p.entry.spyDate, entry.d);
+  assert.ok(Math.abs(p.sinceEntry.stockReturn - ((series.history.at(-1).c + 1) / entry.c - 1)) < 1e-4);
+  assert.equal(p.sinceEntry.start, p.entry.date);
+  assert.ok(p.sinceEntry.excess > 0);
+  assert.ok(p.windows['1w'].available && p.windows['4w'].available && p.windows['8w'].pending);
+  const sum = windowSummary([p]).short;
+  assert.deepEqual(sum.map((x) => x.n), [1, 1, 0]);
 });
 
 test('reverse DCF returns the growth a price implies', () => {
@@ -213,14 +234,15 @@ test('free mode: Yahoo chart parser, split handling and inferred specials', asyn
 });
 
 test('a recent late-filing notice keeps a stock out of long-term and dividend picks', () => {
-  const ev = [{ date: '2026-12-04', type: 'late_filing', title: 'NT 10-Q: notice of late 10-Q filing' }];
+  const ev = [{ publishedAt: '2026-12-04', eventDate: '2026-12-04', type: 'late_filing', title: 'NT 10-Q: notice of late 10-Q filing', verification: 'verified-text', direction: -1 }];
   const snaps = {
     TSTG: snap('TSTG', { revGrowth: 0.22, opMargin: 0.3, grossMargin: 0.75, marketCap: 60e9, events: ev }),
     TSTD: snap('TSTD', { revGrowth: 0.08, opMargin: 0.25, grossMargin: 0.6, marketCap: 30e9 }),
   };
   const r = computeRankings(snaps, market(), scoring, AS_OF, wl('TSTG', 'TSTD'));
   assert.equal(r.long.top.ticker, 'TSTD');
-  assert.match(r.details.TSTG.long.reason, /financials under review/);
+  assert.match(r.details.TSTG.long.reason, /late SEC filing notice/);
+  assert.match(r.long.table.find((x) => x.ticker === 'TSTG').exclusions.join(' '), /financials under review/);
 });
 
 test('market outlook: base rates, FRED parsing and indicator score', async () => {
@@ -257,4 +279,220 @@ test('plain-English market summary and analyst stock analytics', async () => {
   assert.equal(a.fundamentals.at(-1).period, 'TTM');
   assert.ok(a.dividendHistory.length >= 6);
   assert.equal(rsi([{ c: 1 }, { c: 2 }], 1), 100);
+});
+
+// =============================================================================================
+// Data validation, performance, catalysts and themes (verification list)
+// =============================================================================================
+import os from 'node:os';
+import path from 'node:path';
+const shortCfg = () => scoring.shortTerm;
+
+test('V1. stale prices exclude a stock from every category', () => {
+  const old = history({ end: '2026-11-20', days: 300 });
+  const snaps = { TSTF: snap('TSTF', { history: old, dividends: quarterly(0.8, 10), dividendsPaid: 0.5e9 }), TSTO: snap('TSTO', { dividends: quarterly(0.8, 10), dividendsPaid: 0.5e9 }) };
+  const r = computeRankings(snaps, market(), { ...scoring, shortTerm: { ...scoring.shortTerm, minScore: 0 }, longTerm: { ...scoring.longTerm, minScore: 0 }, dividend: { ...scoring.dividend, minScore: 0 } }, AS_OF, wl('TSTF', 'TSTO'));
+  for (const cat of ['short', 'long', 'dividend']) {
+    const row = r[cat].table.find((x) => x.ticker === 'TSTF');
+    assert.ok(row.excluded, `${cat}: stale stock excluded`);
+    assert.match(row.exclusions.join(' '), /stock prices stale \(last bar 2026-11-20\)/);
+    assert.notEqual(r[cat].top?.ticker, 'TSTF');
+  }
+});
+
+test('V2. stale cash flow hidden by a newer fact: periods are never mixed, and newer facts do not make old financials current', async () => {
+  const { alignPeriods } = await import('../src/providers/live.js');
+  const f = (ttm, ttmEnd, byEnd) => ({ status: 'ok', ttm, ttmEnd, basis: 'ttm', byEnd });
+  const fields = {
+    revenue: f(130, '2026-09-30', { '2024-12-31': 100, '2025-12-31': 120 }),
+    operatingIncome: f(26, '2026-09-30', { '2024-12-31': 20, '2025-12-31': 24 }),
+    netIncome: f(20, '2026-09-30', { '2024-12-31': 15, '2025-12-31': 18 }),
+    ocf: f(17, '2025-12-31', { '2024-12-31': 15, '2025-12-31': 17 }), // cash flow stops at FY2025
+    capex: f(5, '2026-09-30', { '2024-12-31': 4, '2025-12-31': 5 }),
+  };
+  const a = alignPeriods(fields, ['revenue', 'operatingIncome', 'netIncome', 'ocf', 'capex']);
+  assert.equal(a.basis, 'fiscal-year');
+  assert.equal(a.end, '2025-12-31');
+  assert.deepEqual(a.values, { revenue: 120, operatingIncome: 24, netIncome: 18, ocf: 17, capex: 5 }, 'every ratio input from FY2025, not TTM revenue with FY cash flow');
+  assert.match(a.note, /Fiscal-year fallback/);
+  // a fresh price / share count cannot make 2025 financials look current
+  const s = snap('TSTC', { finEnd: '2025-03-31' });
+  const r = computeRankings({ TSTC: s }, market(), scoring, AS_OF, wl('TSTC'));
+  assert.ok(r.long.table[0].excluded);
+  assert.match(r.long.table[0].exclusions.join(' '), /fundamentals stale \(period ending 2025-03-31\)/);
+});
+
+test('V3. live mode without credentials is a configuration error, not a silent demo fallback', async () => {
+  const { configError, refreshDaily } = await import('../src/pipeline.js');
+  const saved = { m: process.env.DATA_MODE, u: process.env.SEC_USER_AGENT };
+  process.env.DATA_MODE = 'live'; delete process.env.SEC_USER_AGENT;
+  try {
+    assert.match(configError(), /SEC_USER_AGENT/);
+    await assert.rejects(() => refreshDaily({ log: () => {} }), /Live mode is requested/);
+  } finally { process.env.DATA_MODE = saved.m ?? ''; if (saved.u) process.env.SEC_USER_AGENT = saved.u; if (!saved.m) delete process.env.DATA_MODE; }
+});
+
+async function withFetch(handler, fn) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-'));
+  const saved = { f: globalThis.fetch, d: process.env.DATA_DIR, k: process.env.FMP_API_KEY };
+  process.env.DATA_DIR = dir; delete process.env.FMP_API_KEY;
+  globalThis.fetch = async (url) => handler(String(url));
+  try { return await fn(); } finally { globalThis.fetch = saved.f; if (saved.d) process.env.DATA_DIR = saved.d; else delete process.env.DATA_DIR; if (saved.k) process.env.FMP_API_KEY = saved.k; }
+}
+const resp = (status, body, headers = {}) => ({ status, ok: status >= 200 && status < 300, headers: { get: (k) => headers[k.toLowerCase()] ?? null }, json: async () => body, text: async () => JSON.stringify(body) });
+
+test('V4. a rate-limited dividend endpoint is reported as rate_limited and blocks dividend picks — never treated as "no dividend"', async () => {
+  const { dividendHistory } = await import('../src/providers/live.js');
+  const d = await withFetch(() => resp(429, {}, { 'retry-after': '0.01' }), () => dividendHistory('TSTQ'));
+  assert.equal(d.status, 'rate_limited');
+  assert.deepEqual(d.dividends, []);
+  const s = snap('TSTQ', { dividends: [], dividendStatus: 'rate_limited', dividendsPaid: 0.5e9 });
+  const r = computeRankings({ TSTQ: s }, market(), scoring, AS_OF, wl('TSTQ'));
+  assert.ok(!r.dividend.nonPayers.some((x) => x.ticker === 'TSTQ'), 'not listed as a non-payer');
+  const row = r.dividend.table.find((x) => x.ticker === 'TSTQ');
+  assert.match(row.exclusions[0], /rate limited — cannot verify payments/);
+  assert.equal(r.dividend.top, null);
+});
+
+test('V5. an empty dividend response (successful answer, no rows) is "no regular dividend"', async () => {
+  const { dividendHistory } = await import('../src/providers/live.js');
+  const d = await withFetch(() => resp(200, { data: { dividends: { rows: [] } } }), () => dividendHistory('TSTE'));
+  assert.equal(d.status, 'empty');
+  const r = computeRankings({ TSTE: snap('TSTE', { dividends: [] }) }, market(), scoring, AS_OF, wl('TSTE'));
+  assert.ok(r.dividend.nonPayers.some((x) => x.ticker === 'TSTE'));
+});
+
+test('V6. an old pick whose entry falls outside the history window keeps its entry and is flagged, never re-based', () => {
+  const legacy = { id: 'long-TSTV-2024-03-01', category: 'long', ticker: 'TSTV', published: '2024-03-01', entryDate: nextTradingDay('2024-03-01'), entryPrice: 42.5, benchmark: { from: nextTradingDay('2024-03-01'), entry: 480 } };
+  const series = { history: history({ days: 300, start: 60, endPrice: 70 }), dividends: [], dividendStatus: 'ok' };
+  const bench = { history: history({ days: 300, start: 550, endPrice: 600 }), dividends: [], dividendStatus: 'ok' };
+  assert.ok(series.history[0].d > legacy.entryDate, 'fixture: entry is outside the window');
+  const p = updatePick(legacy, series, bench, AS_OF);
+  assert.equal(p.entry.date, legacy.entryDate);
+  assert.equal(p.entry.price, 42.5);
+  assert.equal(p.entry.spyPrice, 480);
+  assert.equal(p.entry.status, 'unverified');
+  assert.match(p.entry.note, /outside the available price history/);
+  // a pick whose entry session has not happened yet stays pending
+  const pend = updatePick(newPick('short', 'TSTV', AS_OF), series, bench, AS_OF);
+  assert.equal(pend.entry.status, 'pending');
+  assert.equal(pend.entry.price ?? null, null);
+});
+
+test('V7. stock/benchmark date mismatch makes a window unavailable instead of comparing different sessions', () => {
+  const published = '2026-11-02';
+  const series = { history: history({ days: 60, start: 100, endPrice: 110 }), dividends: [], dividendStatus: 'ok' };
+  const entry = nextTradingDay(published);
+  const wEnd = series.history.find((x) => x.d >= addDays(entry, 7)).d;
+  const bench = { history: history({ days: 60, start: 500, endPrice: 510 }).filter((x) => x.d !== wEnd), dividends: [], dividendStatus: 'ok' };
+  const p = updatePick(newPick('short', 'TSTX', published), series, bench, AS_OF);
+  assert.equal(p.windows['1w'].available, false);
+  assert.match(p.windows['1w'].reason, /SPY has no bar on/);
+  assert.equal(p.sinceEntry.end, p.sinceEntry.end && bench.history.at(-1).d);
+});
+
+test('V8. a stock split combined with a dividend: one split-adjusted basis, dividend counted once', () => {
+  const published = '2026-10-01';
+  const entryD = nextTradingDay(published);
+  const pre = history({ days: 80, start: 200, endPrice: 200 }).map((x) => ({ ...x, c: 200 }));
+  const exDate = pre.find((x) => x.d > addDays(entryD, 10)).d;
+  const bench = { history: history({ days: 80, start: 500, endPrice: 500 }).map((x) => ({ ...x, c: 500 })), dividends: [], dividendStatus: 'ok' };
+  const asOf1 = pre.find((x) => x.d > exDate).d;
+  let p = updatePick(newPick('long', 'TSTS', published), { history: pre.filter((x) => x.d <= asOf1), dividends: [{ exDate, amount: 1, kind: 'regular' }], dividendStatus: 'ok' }, { ...bench, history: bench.history.filter((x) => x.d <= asOf1) }, asOf1);
+  assert.equal(p.entry.price, 200);
+  // provider re-bases everything after a 2:1 split: old bars halve, the dividend is restated at $0.50
+  const post = pre.map((x) => ({ ...x, c: x.d === AS_OF ? 105 : 100 }));
+  p = updatePick(p, { history: post, dividends: [{ exDate, amount: 0.5, kind: 'regular' }], dividendStatus: 'ok' }, bench, AS_OF);
+  assert.equal(p.entry.price, 200, 'saved entry is never replaced');
+  assert.equal(p.basis.factor, 0.5);
+  assert.equal(Object.keys(p.dividends).length, 1, 'dividend recorded once');
+  assert.ok(Math.abs(p.sinceEntry.stockReturn - ((105 + 0.5) / 100 - 1)) < 1e-6);
+});
+
+const ev = (o) => ({ id: o.id || o.title, title: o.title || o.type, sources: [{ label: 'fixture', url: o.url || null }], ...o });
+
+test('V9. an unconfirmed earnings date within 21 days is "Estimated" and earns only partial catalyst credit', () => {
+  const est = ev({ type: 'earnings_date', publishedAt: '2026-11-01', eventDate: addDays(AS_OF, 10), verification: 'estimated', title: 'Next earnings (provider estimate)' });
+  const conf = { ...est, verification: 'confirmed', title: 'Company announces results date' };
+  const r1 = computeRankings({ TSTU: snap('TSTU', { events: [est] }) }, market(), scoring, AS_OF, wl('TSTU'));
+  const r2 = computeRankings({ TSTU: snap('TSTU', { events: [conf] }) }, market(), scoring, AS_OF, wl('TSTU'));
+  const c1 = r1.details.TSTU.short.factors.find((f) => f.key === 'catalyst'), c2 = r2.details.TSTU.short.factors.find((f) => f.key === 'catalyst');
+  assert.equal(c1.points, round2(shortCfg().rules.catalyst.estimated * shortCfg().weights.catalyst));
+  assert.equal(c2.points, shortCfg().weights.catalyst);
+  assert.equal(r1.details.TSTU.short.metrics.nextCatalyst.kind, 'estimated');
+});
+const round2 = (x) => Math.round(x * 100) / 100;
+
+test('V10. duplicate 8-K coverage (filing + press release + news) counts as one event', async () => {
+  const { dedupeEvents, scoreCatalysts } = await import('../src/catalysts.js');
+  const base = { type: 'major_contract', direction: 1, material: true, verification: 'verified-text', eventDate: '2026-12-01' };
+  const evs = dedupeEvents([
+    ev({ ...base, publishedAt: '2026-12-01', title: '8-K Item 1.01 supply agreement', url: 'https://sec.gov/a' }),
+    ev({ ...base, publishedAt: '2026-12-01', title: 'Press release: multi-year award', url: 'https://ir.example.com/b' }),
+    ev({ ...base, publishedAt: '2026-12-02', title: 'News: company wins contract', url: 'https://news.example.com/c', verification: 'possible', direction: null }),
+  ]);
+  assert.equal(evs.length, 1);
+  assert.equal(evs[0].sources.length, 3);
+  assert.equal(evs[0].duplicates, 2);
+  const one = scoreCatalysts(evs, AS_OF, shortCfg()), single = scoreCatalysts([evs[0]], AS_OF, shortCfg());
+  assert.equal(one.devFraction, single.devFraction);
+});
+
+test('V11. a catalyst published after the ranking cutoff is ignored for scoring and "What changed?"', () => {
+  const late = ev({ type: 'guidance_raised', publishedAt: addDays(AS_OF, 1), eventDate: addDays(AS_OF, 1), verification: 'verified-text', direction: 1, title: 'Raised outlook (tomorrow)' });
+  const r = computeRankings({ TSTL: snap('TSTL', { events: [late] }) }, market(), scoring, AS_OF, wl('TSTL'));
+  const f = r.details.TSTL.short.factors;
+  assert.equal(f.find((x) => x.key === 'developments').points, 0);
+  assert.equal(f.find((x) => x.key === 'catalyst').details.afterCutoff.length, 1);
+  const base = computeRankings({ TSTL: snap('TSTL') }, market(), scoring, AS_OF, wl('TSTL'));
+  const { details: d1, ...p } = base; const { details: d2, ...n } = r;
+  const ch = diffRankings(p, n, { TSTL: snap('TSTL', { events: [late] }) }, '2026-12-09', d2, AS_OF);
+  assert.ok(!ch.some((c) => c.events?.some((e) => e.title === late.title)));
+});
+
+test('V12. a theme citing the same event twice does not reach two independent sources', async () => {
+  const { scoreTheme, dedupeEvidence } = await import('../src/scoring/themes.js');
+  const item = { type: 'adoption', metric: 'Battery capacity added', value: 10, unit: 'GW', date: '2026-08-07', eventKey: 'eia-2026', primary: true };
+  const t = { id: 'tst', name: 'Test theme', risks: [], evidence: [
+    { ...item, publisher: 'U.S. Energy Information Administration', url: 'https://eia.gov/x' },
+    { ...item, publisher: 'Trade Press', url: 'https://news.example.com/eia-report' }, // reprint of the same EIA release
+  ] };
+  const d = dedupeEvidence(t.evidence);
+  assert.equal(d.events.length, 1);
+  assert.equal(d.independent, 1);
+  const r = scoreTheme(t, scoring.themes, AS_OF);
+  assert.equal(r.qualifies, false);
+  assert.match(r.reason, /independent primary sources \(has 1\)/);
+  // a second, genuinely independent event qualifies the evidence check
+  const r2 = scoreTheme({ ...t, evidence: [...t.evidence, { ...item, eventKey: 'bnef-2025', publisher: 'BloombergNEF', url: 'https://about.bnef.com/x', type: 'falling_costs', metric: 'Pack price', value: 70, unit: 'USD per kWh' }] }, scoring.themes, AS_OF);
+  assert.equal(r2.independentSources, 2);
+  // evidence without a date / unit / URL is rejected
+  assert.equal(dedupeEvidence([{ ...item, publisher: 'X', url: 'https://x', date: null }]).rejected.length, 1);
+});
+
+test('V13. a failed input refresh keeps the last good data with its original date, flagged as retained', () => {
+  const prev = snap('TSTR');
+  const next = { ...snap('TSTR'), price: { history: [] }, inputs: { ...prev.inputs, prices: { status: 'rate_limited', note: 'HTTP 429' } } };
+  const r = retainOnFailure(next, prev);
+  assert.equal(r.inputs.prices.retained, true);
+  assert.equal(r.inputs.prices.observedAt, prev.inputs.prices.observedAt);
+  assert.match(r.inputs.prices.note, /Refresh failed \(rate_limited/);
+  assert.equal(r.price.history.length, prev.price.history.length);
+});
+
+test('V14. demo and live data are isolated on disk', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dr-iso-'));
+  const saved = { d: process.env.DATA_DIR, m: process.env.DATA_MODE };
+  process.env.DATA_DIR = dir;
+  const store = await import('../src/store.js');
+  const cfg = store.loadConfig();
+  try {
+    process.env.DATA_MODE = 'demo';
+    const a = store.loadState(cfg); a.picks.push({ id: 'demo-pick' }); store.saveState(a);
+    process.env.DATA_MODE = 'live';
+    const b = store.loadState(cfg);
+    assert.equal(b.picks.length, 0, 'live state does not see demo picks');
+    assert.deepEqual(b.watchlist, a.watchlist, 'watchlist settings are shared');
+    assert.ok(fs.existsSync(path.join(dir, 'demo', 'state.json')) && fs.existsSync(path.join(dir, 'settings.json')));
+  } finally { if (saved.d) process.env.DATA_DIR = saved.d; else delete process.env.DATA_DIR; if (saved.m) process.env.DATA_MODE = saved.m; else delete process.env.DATA_MODE; }
 });

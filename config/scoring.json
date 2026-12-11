@@ -142,35 +142,29 @@
   },
   "shortTerm": {
     "weights": {
-      "catalyst": 25,
-      "earnings": 20,
+      "catalyst": 20,
+      "developments": 15,
+      "earnings": 15,
       "relMomentum": 20,
       "volume": 10,
       "volatility": 10,
-      "market": 15
+      "market": 10
     },
     "minScore": 55,
-    "windowDays": 56,
     "minHistoryDays": 90,
     "minDollarVolume": 50000000,
     "rules": {
       "catalyst": {
+        "upcomingDays": 56,
         "confirmed": 1.0,
-        "speculative": 0.4,
-        "postEarningsDriftDays": 10,
-        "postEarningsDrift": 0.6
+        "estimated": 0.35
       },
       "earnings": {
         "surprise": {
           "zero": -0.05,
           "full": 0.1
         },
-        "guidance": {
-          "raised": 1.0,
-          "maintained": 0.5,
-          "lowered": 0.0,
-          "none": 0.4
-        },
+        "neutral": 0.3,
         "lookbackDays": 90
       },
       "relMomentum": {
@@ -208,6 +202,19 @@
         "relAbove": 0.12,
         "above50dma": 0.15,
         "penalty": 10
+      },
+      "developments": {
+        "recentDays": 30,
+        "halfLifeDays": 15,
+        "points": {
+          "guidance_raised": 1.0,
+          "guidance_lowered": 1.0,
+          "major_contract": 0.6,
+          "contract_termination": 0.5,
+          "restructuring": 0.6,
+          "impairment": 0.6,
+          "late_filing": 0.8
+        }
       }
     }
   },
@@ -217,25 +224,26 @@
       "scale": 30,
       "risk": 30
     },
-    "minEvidence": 2,
     "minScore": 45,
     "evidenceTypeWeight": {
       "contracts": 1.0,
       "customer_spending": 1.0,
       "adoption": 0.9,
       "investment": 0.7,
-      "falling_costs": 0.7,
-      "filing_mentions": 0.6
+      "falling_costs": 0.7
     },
     "evidenceHalfLifeDays": 365,
     "scale": {
       "zeroUsd": 1000000000.0,
       "fullUsd": 200000000000.0
-    }
+    },
+    "minIndependent": 2,
+    "attentionShare": 0.15,
+    "candidateMinShareGrowth": 0.2
   },
   "staleness": {
     "priceMaxTradingDays": 2,
-    "financialsMaxDays": 460,
+    "financialsMaxDays": 200,
     "themesMaxDays": 9
   },
   "dataIntegrity": {
@@ -275,5 +283,15 @@
         "full": 1.0
       }
     }
+  },
+  "eligibility": {
+    "_note": "Inputs every category needs before a stock can be ranked. Ages are counted from the ranking's market date.",
+    "priceMaxTradingDays": 2,
+    "benchmarkMaxTradingDays": 2,
+    "sectorEtfMaxTradingDays": 2,
+    "financialsMaxDays": 200,
+    "balanceMaxDays": 200,
+    "dividendMaxGapDays": 200,
+    "minHistoryDays": 90
   }
 }

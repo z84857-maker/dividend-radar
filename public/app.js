@@ -16,6 +16,7 @@ const fmtDate = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString(undefin
 async function loadStatus() {
   STATE = await get('/api/state');
   $('#demo-banner').hidden = STATE.mode !== 'demo';
+  const ce = $('#config-error'); ce.hidden = !STATE.configError; ce.textContent = STATE.configError ? `Configuration error: ${STATE.configError}` : '';
   const L = STATE.lastDaily;
   $('#statusline').innerHTML = [
     STATE.marketLevel ? `<a class="wchip ${esc(STATE.marketLevel.tone)}" href="#/market">Market: <b>${esc(STATE.marketLevel.level)}</b></a>` : '',
@@ -75,11 +76,18 @@ const more = (html) => `<details class="more"><summary>More details</summary>${h
 function head(horizon, title, question, right = '') {
   return `<div class="pagehead"><div><div class="horizon">${horizon}</div><h1>${title}</h1><div class="q">${question}</div></div><div>${right}</div></div>`;
 }
+function coverage(r) {
+  const c = r?.counts;
+  if (!c) return '';
+  const reasons = c.reasons || [];
+  return `<div class="coverage"><span>Market date <b>${fmtDate(r.marketDate || r.asOf)}</b></span><span><b>${c.scanned}</b> scanned</span><span><b>${c.eligible}</b> passed data checks</span><span><b>${c.excluded}</b> excluded</span>${c.belowMinScore != null ? `<span><b>${c.belowMinScore}</b> below minimum score</span>` : ''}
+    ${reasons.length ? `<details><summary>Why stocks were excluded</summary><ul class="tight small">${reasons.map((x) => `<li>${esc(x.reason)} — ${x.count} (${x.tickers.slice(0, 8).map(esc).join(', ')}${x.tickers.length > 8 ? '…' : ''})</li>`).join('')}</ul></details>` : ''}</div>`;
+}
 function noPick(r, why) {
-  return `<div class="nopick"><h2>No pick right now</h2><p>${esc(why || 'No stock met the minimum score with complete data.')}</p><p class="muted small">${esc(r?.noPick || 'Press Refresh to build rankings.')}</p></div>`;
+  return `<div class="nopick"><h2>No qualifying pick</h2>${why ? `<p>${esc(why)}</p>` : ''}<p class="muted small">${esc(r?.noPick || 'Press Refresh to build rankings.')}</p></div>`;
 }
 function card(x, i, body) {
-  return `<div class="card ${i === 0 ? 'top' : ''}"><div class="place">${i === 0 ? 'Top pick' : `#${i + 1}`}</div>
+  return `<div class="card ${i === 0 ? 'top' : ''}"><div class="place">${i === 0 ? 'Top-ranked on your watchlist' : `#${i + 1}`}</div>
     <div class="cardhead"><div><h3><a href="#/stock/${esc(x.ticker)}">${esc(x.name)}</a></h3><div class="muted">${esc(x.ticker)} · ${esc(x.industry || x.sector || '')}</div></div>${scoreBox(x.score)}</div>
     ${thesisHtml(x.thesis)}${body}</div>`;
 }
@@ -88,12 +96,21 @@ function rankingTable(r, cols) {
   const row = (x) => `<tr class="${x.qualifies ? '' : 'dim'}"><td class="rk">${x.rank ?? ''}</td><td><a class="stock" href="#/stock/${esc(x.ticker)}"><b>${esc(x.ticker)}</b> <span>${esc(x.name)}</span></a></td>
       <td class="n"><span class="sbar"><i style="width:${Math.max(0, Math.min(100, x.score ?? 0))}%"></i></span> ${x.score == null ? '—' : Math.round(x.score)}</td>
       ${cols.map((c) => `<td class="n">${c[1](x.metrics || {}, x)}</td>`).join('')}
-      <td class="st">${x.qualifies ? '<span class="ok">✓ Qualifies</span>' : `<span class="muted">${esc(shortReason(x.reason))}</span>`}</td></tr>`;
+      <td class="st">${x.qualifies ? '<span class="ok">Qualifies</span>' : x.excluded ? `<span class="muted" title="${esc(x.exclusions.join('; '))}">Excluded: ${esc(shortReason(x.exclusions[0]))}</span>` : `<span class="muted">${esc(shortReason(x.reason))}</span>`}</td></tr>`;
   const top = r.table.slice(0, 10), rest = r.table.slice(10);
   const thead = `<thead><tr><th></th><th>Stock</th><th class="n">Score</th>${cols.map((c) => `<th class="n">${c[0]}</th>`).join('')}<th>Status</th></tr></thead>`;
   return `<section class="block"><h2>All stocks</h2><div class="tablewrap"><table>${thead}<tbody>${top.map(row).join('')}</tbody>
     ${rest.length ? `<tbody class="rest" hidden>${rest.map(row).join('')}</tbody>` : ''}</table>
     ${rest.length ? `<button class="showall" onclick="this.previousElementSibling.querySelector('.rest').hidden=false;this.remove()">Show all ${r.table.length}</button>` : ''}</div></section>`;
+}
+const VER = { confirmed: ['Confirmed', 'good'], estimated: ['Estimated', 'unknown'], 'verified-text': ['Verified from filing', 'good'], possible: ['Possible — not verified', 'warn'] };
+const verChip = (v) => { const [t, c] = VER[v] || [v || 'unknown', 'unknown']; return `<span class="chip ${c}">${esc(t)}</span>`; };
+const srcLinks = (arr) => (arr || []).map((x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label || 'source')}</a>` : esc(x.label || 'no link'))).join(' · ');
+const pts = (p) => (p == null ? '' : `<span class="mono ${p > 0 ? 'pos' : p < 0 ? 'neg' : 'muted'}">${p > 0 ? '+' : ''}${num(p, 1)} pts</span>`);
+function eventList(evs) {
+  if (!evs?.length) return '<p class="muted small">None</p>';
+  return `<ul class="tight small evlist">${evs.map((e) => `<li><span class="muted">${esc(e.eventDate || e.publishedAt)}</span> ${esc(e.title)} ${verChip(e.verification)} ${pts(e.points)}${e.reason ? ` <span class="muted">(${esc(e.reason)})</span>` : ''}
+    <div class="muted">${esc((e.type || '').replace(/_/g, ' '))} · published ${esc(e.publishedAt || '—')} · ${srcLinks(e.sources || (e.source ? [e.source] : []))}</div>${e.quote ? `<div class="quote">“${esc(e.quote)}”</div>` : ''}</li>`).join('')}</ul>`;
 }
 function driverText(d) {
   return ({ 'higher dividend': 'dividend raised', 'lower share price': 'price fell', 'lower dividend': 'dividend cut', 'higher share price': 'price rose' })[d]
@@ -102,6 +119,8 @@ function driverText(d) {
 function shortReason(r) {
   if (!r) return '';
   if (/below minimum/.test(r)) return 'Below minimum score';
+  if (/stale/.test(r)) return r.replace(/\s*\(.*$/, '');
+  if (/rate limited|unavailable|invalid/.test(r)) return r.replace(/\s*\(.*$/, '').slice(0, 48);
   if (/Late .* notice/.test(r)) return 'Late SEC filing — on hold';
   if (/Missing|missing/.test(r)) return 'Missing data';
   if (/separately|don't apply/.test(r)) return 'Bank/REIT — not scored here';
@@ -117,24 +136,25 @@ async function viewShort() {
     const cats = x.factors.find((f) => f.key === 'catalyst')?.details;
     const c = cats?.upcoming?.[0];
     return bars(x.factors) + facts([
-      ['Next catalyst', c ? `${esc(c.title)}, ${fmtDate(c.date)} <span class="chip ${c.kind === 'confirmed' ? 'confirmed' : 'speculative'}">${c.kind === 'confirmed' ? 'confirmed' : 'estimate'}</span>` : cats?.postEarningsDrift ? 'Just beat earnings' : 'None scheduled'],
+      ['Next catalyst', c ? `${esc(c.title)}, ${fmtDate(c.eventDate)} ${verChip(c.verification)}` : 'None scheduled'],
       ['Main risk', esc(x.risk?.mainRisk)],
       ['Exit if', esc(x.risk?.invalidation)],
-    ]) + flagsHtml(x.flags) + more(`<h4>All catalysts</h4><ul class="tight">${(cats?.upcoming || []).map((u) => `<li>${esc(u.title)} — ${fmtDate(u.date)} (${u.kind})</li>`).join('') || '<li>None</li>'}</ul>`);
+    ]) + flagsHtml(x.flags) + more(`<h4>Upcoming events</h4>${eventList(cats?.upcoming)}<h4>Recent developments</h4>${eventList(x.factors.find((f) => f.key === 'developments')?.details?.events)}`);
   };
   const regime = m ? (m.regime.startsWith('risk-on') ? 'healthy' : m.regime.startsWith('risk-off') ? 'weak (S&P 500 below its 200-day average)' : 'choppy') : null;
-  const nowS = r?.top ? `${esc(r.top.name)} ranks first with a score of ${Math.round(r.top.score)}. ${r.top.metrics?.nextCatalyst ? `Its next event is the ${esc(r.top.metrics.nextCatalyst.title.toLowerCase())} on ${fmtDate(r.top.metrics.nextCatalyst.date)}.` : ''}`
+  const nowS = r?.top ? `${esc(r.top.name)} ranks first with a score of ${Math.round(r.top.score)}. ${r.top.metrics?.nextCatalyst ? `Its next event is ${esc(r.top.metrics.nextCatalyst.title.toLowerCase())} on ${fmtDate(r.top.metrics.nextCatalyst.date)} (${r.top.metrics.nextCatalyst.kind === 'confirmed' ? 'confirmed by the company' : 'date estimated'}).` : ''}`
     : `No stock qualifies today. ${regime?.startsWith('weak') ? 'The overall market is in a downtrend, which lowers every short-term score. Short-term trades tend to work better when the market is rising.' : 'None of the stocks combine a near-term event with strong recent performance.'}`;
   app.innerHTML = head('1–8 weeks', 'Short-term', 'Stocks with an upcoming event that could move the price, that are outperforming similar companies, in a supportive market.',
     m ? `<div class="pill ${regime.startsWith('healthy') ? 'good' : 'warn'}">Market: ${esc(regime.split(' (')[0])}</div>` : '')
     + explainer('Candidates for a trade lasting a few weeks. Each pick lists the event that could move it, the main risk, and the price at which the idea is considered wrong.', nowS, ['Score', 'Catalyst', 'Earnings report', 'Momentum', 'Volatility', '200-day average'])
-    + (r?.top ? `<div class="grid3">${[r.top, ...r.runnersUp].map((x, i) => card(x, i, body(x))).join('')}</div>` : noPick(r, regime?.startsWith('weak') ? `The market is ${regime}, which lowers every short-term score. No stock cleared the bar.` : null))
+    + coverage(r) + (r?.top ? `<div class="grid3">${[r.top, ...r.runnersUp].map((x, i) => card(x, i, body(x))).join('')}</div>` : noPick(r, regime?.startsWith('weak') ? `The market is ${regime}, which lowers every short-term score.` : null))
     + rankingTable(r, [['20-day move', (m) => spct(m.return20d)], ['Next catalyst', (m) => (m.nextCatalyst ? fmtDate(m.nextCatalyst.date) : '—')]]);
 }
 
 async function viewLong() {
   const r = await get('/api/rankings/long');
   const body = (x) => bars(x.factors) + facts([
+    ['Period', x.period ? `${x.period.basis === 'ttm' ? 'Trailing 12 months' : 'Fiscal year'} ending ${esc(x.period.end || '—')}` : '—'],
     ['Growth', `Revenue ${pct(x.metrics.revenueCagr3y, 0)}/yr over 3 years`],
     ['Price implies', x.metrics.impliedGrowth == null ? 'Not measurable (negative cash flow)' : `${pct(x.metrics.impliedGrowth, 0)}/yr growth for 10 years`],
     ['Dividend', x.metrics.paysDividend ? 'Pays one' : 'None'],
@@ -146,7 +166,7 @@ async function viewLong() {
   const nowL = r?.top ? `${esc(r.top.name)} ranks first (${Math.round(r.top.score)}), followed by ${listNames(r.runnersUp.map((x) => esc(x.name)))}. ${esc(r.top.thesis?.text || '')}` : 'No company currently meets the minimum score with complete data.';
   app.innerHTML = head('3–5 years', 'Long-term', 'Growing, profitable businesses at a price that doesn’t already assume perfection. Dividend payers and non-payers compete equally.')
     + explainer('Companies that could be worth owning for several years. The score rewards growing sales, healthy profits, real cash generation, manageable debt and a reasonable price.', nowL, ['Score', 'Revenue', 'Profit margin', 'Free cash flow', 'Moat', 'Return on capital', 'Valuation', 'SEC filing'])
-    + (r?.top ? `<div class="grid3">${[r.top, ...r.runnersUp].map((x, i) => card(x, i, body(x))).join('')}</div>` : noPick(r))
+    + coverage(r) + (r?.top ? `<div class="grid3">${[r.top, ...r.runnersUp].map((x, i) => card(x, i, body(x))).join('')}</div>` : noPick(r))
     + rankingTable(r, [['Revenue growth', (m) => pct(m.revenueCagr3y, 0)], ['Profit margin', (m) => pct(m.operatingMargin, 0)]]);
 }
 
@@ -171,33 +191,41 @@ async function viewDividends() {
   const nowD = r?.top ? `${esc(r.top.name)} ranks first (${Math.round(r.top.score)}), followed by ${listNames(r.runnersUp.map((x) => esc(x.name)))}. A high yield alone is not enough: the score also checks that the dividend is affordable and has a long, growing history.` : 'No company currently meets the minimum score with complete data.';
   app.innerHTML = head('Income', 'Dividends', 'Companies that pay, can afford to pay, have the cash, have always paid, and keep raising it.')
     + explainer('Companies that pay shareholders regular cash, ranked by how much they pay, how safe the payment is, and how reliably it grows.', nowD, ['Dividend', 'Yield', 'Payout', 'Free cash flow', 'Track record'])
-    + (r?.top ? `<div class="grid3">${[r.top, ...r.runnersUp].map((x, i) => card(x, i, body(x))).join('')}</div>` : noPick(r))
+    + coverage(r) + (r?.top ? `<div class="grid3">${[r.top, ...r.runnersUp].map((x, i) => card(x, i, body(x))).join('')}</div>` : noPick(r))
     + rankingTable(r, [['Yield', (m) => pct(m.yield, 1)], ['Years paid', (m) => m.consecutiveYears ?? '—']])
     + ((r?.separate?.length || r?.nonPayers?.length) ? `<p class="muted small" style="margin-top:12px">Not ranked here: ${[...(r.separate || []).map((x) => `${esc(x.ticker)} (bank/REIT)`), ...(r.nonPayers || []).map((x) => `${esc(x.ticker)} (no dividend)`)].join(', ')}.</p>` : '');
 }
 
 async function viewEmerging() {
   const r = await get('/api/rankings/themes');
+  const ev = (t) => `<table class="mini evtable"><thead><tr><th>Measure</th><th class="n">Value</th><th>Date</th><th>Publisher</th></tr></thead><tbody>${t.evidence.map((e) => `<tr><td>${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.metric)}</a>` : esc(e.metric)}${e.alsoReportedBy?.length ? ` <span class="muted small">(also reported by ${e.alsoReportedBy.map((x) => esc(x.publisher)).join(', ')}; counted once)</span>` : ''}</td><td class="n">${esc(Number(e.value).toLocaleString())} ${esc(e.unit)}</td><td>${fmtDate(e.date)}</td><td>${esc(e.publisher)}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No sourced evidence yet</td></tr>'}</tbody></table>`;
+  const comp = (c) => `<div class="comp"><div class="row"><a href="#/stock/${esc(c.ticker)}"><b>${esc(c.name)}</b></a><span class="muted">${esc(c.ticker)}</span></div>
+      ${facts([['How it earns from this', esc(c.howEarns)], ['Next milestone', esc(c.milestone || 'Not set')], ['Main execution risk', esc(c.executionRiskNote || c.executionRisk?.text || 'Not set')], ['Exposure', c.exposure.pct != null ? esc(c.exposure.label) : 'Unknown — not verified from disclosures']])}
+      <div class="chips"><span class="chip ${c.valuationRisk.level}">valuation risk ${c.valuationRisk.level}</span><span class="chip ${c.executionRisk.level}">execution risk ${c.executionRisk.level}</span></div>
+      ${more(`<p class="small">${esc(c.valuationRisk.text)}. ${esc(c.executionRisk.text)}.</p><p class="small src">Sources: ${srcLinks(c.citations) || 'none'}</p>`)}</div>`;
+  const fm = (t) => { const f = t.filingMentions; if (!f?.byYear) return '<span class="muted">not available</span>'; return Object.keys(f.byYear).sort().map((y) => `${y}: ${f.byYear[y]}${f.share?.[y] != null ? ` (${(f.share[y] * 100).toFixed(1)}% of 10-Ks)` : ''}`).join(' · '); };
   const th = (t) => `<div class="card theme ${t.rank === 1 ? 'top' : ''}">
-    <div class="cardhead"><div><div class="place">${t.rank ? `Theme #${t.rank}` : 'Watching'}${t.demo ? ' · demo evidence' : ''}</div><h3>${esc(t.name)}</h3></div>${scoreBox(t.score)}</div>
-    ${bars(t.factors)}
+    <div class="cardhead"><div><div class="place">${t.rank ? `Theme #${t.rank}` : 'Does not qualify'}${t.promoted ? ' · promoted from review queue' : ''}</div><h3>${esc(t.name)}</h3></div>${scoreBox(t.score)}</div>
     ${!t.qualifies ? `<p class="note">${esc(t.reason || 'Not enough evidence yet')}</p>` : ''}
-    <div class="comps">${t.companies.map((c) => `<div class="comp"><div class="row"><a href="#/stock/${esc(c.ticker)}"><b>${esc(c.name)}</b></a><span class="muted">${esc(c.ticker)}</span></div>
-      <p>${esc(c.howEarns)}</p>
-      <div class="chips"><span class="chip ${c.exposure.pct != null ? 'good' : 'unknown'}">exposure ${c.exposure.pct != null ? esc(c.exposure.label) : 'unknown'}</span>
-        <span class="chip ${c.valuationRisk.level}">valuation risk ${c.valuationRisk.level}</span><span class="chip ${c.executionRisk.level}">execution risk ${c.executionRisk.level}</span></div>
-      ${more(`<p class="small">${esc(c.valuationRisk.text)}. ${esc(c.executionRisk.text)}.</p><h4>Milestones</h4><ul class="tight">${c.milestones.map((m) => `<li>${esc(m)}</li>`).join('')}</ul>
-        <p class="small src">Sources: ${c.citations.map((x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : esc(x.label))).join(' · ') || 'none'}</p>`)}</div>`).join('')}</div>
-    ${more(`<h4>Evidence</h4><ul class="tight">${t.evidence.map((e) => `<li>${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)} <span class="muted">${esc(e.date || '')}</span></li>`).join('') || '<li class="muted">None yet — add sourced items in config/themes.json</li>'}</ul>
-      <p class="small">Market size: ${t.tam?.usd ? money(t.tam.usd) : 'not verified yet'}</p>
-      <h4>Risks</h4><ul class="tight">${t.risks.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>`)}</div>`;
+    <p class="small"><b>${t.independentSources}</b> independent primary source(s), ${t.evidence.length} distinct event(s)${t.duplicatesCollapsed ? `, ${t.duplicatesCollapsed} repeat report(s) counted once` : ''}. Market size: ${t.tam?.usd && t.tam?.source ? money(t.tam.usd) : 'unknown until sourced'}.</p>
+    ${ev(t)}
+    <p class="small muted">SEC 10-K mentions (supporting signal only): ${fm(t)}</p>
+    ${bars(t.factors)}
+    <div class="comps">${t.companies.map(comp).join('')}</div>
+    ${t.releases?.length ? more(`<h4>Related company releases</h4><ul class="tight small">${t.releases.map((x) => `<li>${esc(x.date)} ${esc(x.ticker)}: ${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title)}</a>` : esc(x.title)}</li>`).join('')}</ul>`) : ''}
+    ${more(`<h4>Risks</h4><ul class="tight">${t.risks.map((x) => `<li>${esc(x.text)}</li>`).join('')}</ul>`)}</div>`;
   const q = (r?.list || []).filter((t) => t.qualifies);
-  const nowE = q.length ? `${esc(q[0].name)} has the strongest evidence of demand right now.` : 'No theme has enough documented evidence to qualify yet. Themes stay listed so you can follow them; adding sourced market-size estimates and evidence in config/themes.json will raise their scores.';
-  app.innerHTML = head('3–10 years', 'Emerging industries', 'Growing industries and the public companies positioned to benefit, ranked by evidence of real demand. Updated weekly.')
-    + explainer('Industries that could grow a lot over the next decade, and listed companies that could benefit. Evidence comes from company filings and cited sources; nothing is assumed without a source.', nowE, ['Score', 'Exposure', 'Valuation', 'SEC filing'])
-    + (r?.list?.length ? r.list.map(th).join('') : noPick(r));
+  const queue = r?.reviewQueue || [];
+  const nowE = q.length ? `${esc(q[0].name)} has the strongest documented evidence of demand right now.` : 'No theme has two independent, dated primary sources yet.';
+  const err = STATE?.lastThemes?.error;
+  app.innerHTML = head('3–10 years', 'Emerging industries', 'Growing industries and the public companies positioned to benefit, ranked by documented evidence. Updated weekly.')
+    + explainer('A theme is ranked only when at least two independent publishers have reported dated, measured evidence (for example, gigawatts installed or prices paid). Reports of the same event count once. Mentions in SEC annual reports, adjusted for the number of reports filed, are shown as a supporting signal only. Market size and each company’s exposure stay unknown until a source supports a number.', nowE, ['Score', 'Exposure', 'Valuation', 'SEC filing'])
+    + (err ? `<div class="flags"><span class="flag ${err.partial ? 'stale' : 'bad'}">Scan ${err.partial ? 'partly failed' : 'failed'} on ${esc(err.asOf)}: ${esc(err.errors.join('; ').slice(0, 300))}${err.partial ? '' : ` — showing verified results from ${esc(STATE.lastThemes.asOf)}`}</span></div>` : '')
+    + (r?.counts ? `<div class="coverage"><span>Scan date <b>${fmtDate(r.asOf)}</b></span><span><b>${r.counts.eligible}</b> qualifying theme(s)</span><span><b>${r.counts.candidates}</b> candidate(s) in review</span></div>` : '')
+    + (r?.list?.length ? r.list.map(th).join('') : noPick(r))
+    + (queue.length ? `<section class="block"><h2>Review queue</h2><p class="muted small">Candidate themes surfaced by the weekly scan. A candidate is promoted only after it has two independent, dated primary sources — add them in config/themes.json.</p><div class="tablewrap"><table><thead><tr><th>Candidate</th><th>Status</th><th>10-K mentions (share of filings)</th><th class="n">Sources</th><th>Links</th></tr></thead><tbody>
+      ${queue.map((c) => `<tr><td><b>${esc(c.name)}</b></td><td>${esc(c.status)}</td><td class="small">${fm(c)}${c.shareGrowth != null ? ` · change ${spct(c.shareGrowth, 0)}` : ''}</td><td class="n">${c.independentSources}</td><td class="small">${c.filingMentions?.url ? `<a href="${esc(c.filingMentions.url)}" target="_blank" rel="noopener">SEC search</a>` : ''}${(c.releases || []).slice(0, 2).map((x) => (x.url ? ` · <a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.ticker)} ${esc(x.date)}</a>` : '')).join('')}</td></tr>`).join('')}</tbody></table></div></section>` : '');
 }
-
 
 // ---------- market outlook ----------
 function chartSpy(idx) {
@@ -274,6 +302,12 @@ function inShort(s, A, d) {
   if (picks.length) parts.push(`It is currently a top-3 ${listNames(picks)} pick.`);
   return parts.length ? `<div class="explain"><div class="exrow"><span class="exlabel">In short</span><p>${parts.join(' ')}</p></div></div>` : '';
 }
+const ST_CLASS = { ok: 'good', empty: 'unknown', stale: 'warn', missing: 'bad', unavailable: 'bad', invalid: 'bad', rate_limited: 'bad' };
+function inputsTable(inp) {
+  if (!inp) return '<p class="muted small">No input metadata.</p>';
+  const L = { prices: 'Prices', dividends: 'Dividends', financials: 'Fundamentals', dividendFinancials: 'Payout / coverage', balance: 'Balance sheet', marketCap: 'Market cap', catalysts: 'Filings & events' };
+  return `<table class="mini"><thead><tr><th>Input</th><th>Status</th><th>As of</th><th>Source</th><th>Fetched</th></tr></thead><tbody>${Object.entries(inp).map(([k, v]) => `<tr title="${esc(v.note || '')}"><td>${esc(L[k] || k)}</td><td><span class="chip ${ST_CLASS[v.status] || 'unknown'}">${esc((v.status || '').replace('_', ' '))}${v.retained ? ' · retained' : ''}</span></td><td>${esc(v.observedAt || '—')}${v.basis === 'fiscal-year' ? ' (FY)' : ''}</td><td class="small">${esc(v.source || '—')}</td><td class="small muted">${v.fetchedAt ? esc(v.fetchedAt.slice(0, 16).replace('T', ' ')) : '—'}</td></tr>`).join('')}</tbody></table>`;
+}
 async function viewStock(t) {
   const d = await get(`/api/stock/${encodeURIComponent(t)}`);
   if (d.error) { app.innerHTML = `<div class="nopick"><h2>${esc(t)}</h2><p>${esc(d.error)}</p><a class="btn" href="#/watchlist">Open watchlist editor</a></div>`; return; }
@@ -327,8 +361,12 @@ async function viewStock(t) {
       <div class="card"><div class="place">Dividend per share by year (regular, split-adjusted)</div>${(A.dividendHistory || []).length ? `<div class="dbars">${A.dividendHistory.slice(-15).map((y, i, arr) => { const mx = Math.max(...arr.map((z) => z.dps)); return `<div title="${y.year}: ${num(y.dps, 3)}"><i style="height:${Math.round((y.dps / mx) * 100)}%"></i><span>${y.year.slice(2)}</span></div>`; }).join('')}</div>` : '<p class="muted small">No regular dividend.</p>'}
         ${more(`<table class="mini"><thead><tr><th>Ex-date</th><th class="n">Amount</th><th>Type</th></tr></thead><tbody>${(s.dividends || []).slice(-20).reverse().map((x) => `<tr><td>${esc(x.exDate)}</td><td class="n">${num(x.amount, 4)}</td><td class="small">${x.kind === 'special' ? 'special (excluded)' : x.synthetic ? 'from SEC annual' : 'regular'}</td></tr>`).join('')}</tbody></table>`)}</div>
       <div class="card"><div class="place">Events, filings & earnings</div>
-        ${facts([['Last earnings', s.earnings?.last ? `${fmtDate(s.earnings.last.date)}${s.earnings.last.surprisePct != null ? ` · EPS surprise ${spct(s.earnings.last.surprisePct)}` : ''}` : '—'], ['Next earnings', s.earnings?.next ? `${fmtDate(s.earnings.next.date)} (${s.earnings.next.confirmed ? 'confirmed' : 'estimate'})` : '—']])}
-        <ul class="tight small" style="margin-top:10px">${[...(s.events || []), ...(s.news || [])].sort((a, b) => (a.date < b.date ? 1 : -1)).slice(0, 10).map((e) => `<li><span class="muted">${esc(e.date)}</span> ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)}</li>`).join('') || '<li class="muted">No recent filings or events</li>'}</ul>
+        ${facts([['Last earnings', s.earnings?.last ? `${fmtDate(s.earnings.last.date)}${s.earnings.last.surprisePct != null ? ` · EPS surprise ${spct(s.earnings.last.surprisePct)}` : ''}` : '—'], ['Next earnings', s.earnings?.next ? `${fmtDate(s.earnings.next.date)} ${verChip(s.earnings.next.status || (s.earnings.next.confirmed ? 'confirmed' : 'estimated'))}` : '—']])}
+        <p class="muted small">"Confirmed" means a company release or filing states the date. Provider dates are "Estimated" however close they are, and earn only partial credit.</p>
+        <h4>Events used in the short-term score</h4>${eventList([...(d.short?.factors?.find((f) => f.key === 'catalyst')?.details?.upcoming || []), ...(d.short?.factors?.find((f) => f.key === 'developments')?.details?.events || [])])}
+        ${(d.short?.factors?.find((f) => f.key === 'catalyst')?.details?.afterCutoff || []).length ? `<p class="muted small">Ignored (published after the ranking date): ${d.short.factors.find((f) => f.key === 'catalyst').details.afterCutoff.map((e) => esc(e.title)).join('; ')}</p>` : ''}
+        ${more(`<h4>All recorded events</h4>${eventList((s.events || []).slice().sort((a, b) => ((a.publishedAt || '') < (b.publishedAt || '') ? 1 : -1)).slice(0, 15))}`)}
+        <h4>Data inputs</h4>${inputsTable(s.inputs)}
         <h4>Sources</h4><ul class="tight small src">${(s.sources || []).map((x) => `<li>${x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label)}</a>` : esc(x.label)} <span class="muted">${esc(x.asOf || '')}</span></li>`).join('')}</ul></div>
     </div>`;
   $('#addwl')?.addEventListener('click', () => { location.hash = `#/watchlist?add=${s.ticker}`; });
@@ -344,24 +382,46 @@ async function viewChanges() {
     + `<div class="cols2" style="grid-template-columns:2fr 1fr"><div class="card feed">${changes.length ? changes.map((c) => `<div class="item"><div class="when">${esc(c.asOf)}<br><span class="chip neutral">${catName[c.category]}</span></div><div>
         <div class="title">${c.ticker ? tk(c.ticker) + ' ' : ''}${esc(c.title)}</div>
         ${c.drivers?.length ? `<div class="drivers">Drivers: ${c.drivers.map((x) => `${esc(x.label)} <span class="mono ${x.delta >= 0 ? 'pos' : 'neg'}">${x.delta > 0 ? '+' : ''}${x.delta}</span>`).join(' · ')}</div>` : ''}
-        ${c.events?.length ? `<div class="drivers">Events: ${c.events.map((e) => `<span class="chip warn">${esc(e.type.replace('_', ' '))}</span> ${e.url ? `<a href="${esc(e.url)}" target="_blank">${esc(e.title)}</a>` : esc(e.title)}`).join(' ')}</div>` : ''}
+        ${c.events?.length ? `<div class="drivers">Events: ${c.events.map((e) => `<span class="chip warn">${esc(e.type.replace(/_/g, ' '))}</span> ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)} ${verChip(e.verification)} <span class="muted small">${esc(e.publishedAt || '')}${e.source && !e.url ? ` · ${esc(e.source.label)}` : ''}</span>`).join('<br>')}</div>` : ''}
+        ${c.contributions?.length ? `<div class="drivers">Score contribution: ${c.contributions.map((e) => `${esc(e.title)} ${pts(e.points)}${e.reason ? ` <span class="muted">(${esc(e.reason)})</span>` : ''}`).join(' · ')}</div>` : ''}
         ${c.explanation ? `<div class="expl"><span class="chip ${c.explanation.by === 'ai' ? 'ai' : 'rules'}">${c.explanation.by === 'ai' ? 'AI' : 'Rules'}</span> ${esc(c.explanation.text)}</div>` : ''}</div></div>`).join('')
         : `<p class="muted">No changes yet. Changes appear after the second refresh${STATE?.mode === 'demo' ? ' — in demo mode each Refresh advances the demo clock one trading day and scripted events (a dividend cut, a guidance raise, a major contract, a price shock, an earnings miss) fire on days 2–6.' : '.'}</p>`}</div>
-      <div class="card"><h4 style="margin-top:0">Refresh log</h4><table><tbody>${refreshLog.map((x) => `<tr><td class="mono">${esc(x.asOf)}</td><td>${esc(x.kind)}</td><td class="muted" style="font-size:12px">${esc(x.reason)}</td><td class="n">${x.changes}</td></tr>`).join('')}</tbody></table></div></div>`;
+      <div class="card"><h4 style="margin-top:0">Refresh log</h4><table><tbody>${refreshLog.map((x) => `<tr><td class="mono">${esc(x.asOf)}</td><td>${esc(x.kind)}</td><td class="muted" style="font-size:12px">${esc(x.reason)}${x.failed ? ` <span class="neg">failed: ${esc(x.failed)}</span>` : ''}</td><td class="n">${x.changes}</td></tr>`).join('')}</tbody></table></div></div>`;
 }
 
 async function viewPerformance() {
-  const { picks } = await get('/api/picks');
+  const { picks, summary, windows, convention, mode } = await get('/api/picks');
   const name = { short: 'Short-term', long: 'Long-term', dividend: 'Dividend' };
-  const priced = picks.filter((p) => p.totalReturn != null);
-  const by = (cat) => { const a = priced.filter((p) => p.category === cat); return a.length ? { n: a.length, avg: a.reduce((s, p) => s + (p.excess ?? 0), 0) / a.length } : null; };
-  app.innerHTML = head('Track record', 'How past picks did', 'Every pick is saved with its date and reasoning. Return includes dividends and is compared with the S&P 500 over the same period. Picks stay here after they leave the rankings.')
-    + explainer('Every pick is recorded when it is made and then tracked against the S&P 500 over the same dates, so you can judge whether the rules actually work. A positive difference means the pick beat the market.', priced.length ? null : 'Picks start being measured from the next trading day, so results appear after the next daily update.', ['S&P 500', 'Dividend'])
-    + `<div class="grid3" style="grid-template-columns:repeat(3,1fr);margin-bottom:16px">${['short', 'long', 'dividend'].map((c) => { const x = by(c); return `<div class="card"><div class="place">${name[c]}</div>${x ? `<div class="big2">${spct(x.avg)}</div><div class="muted small">vs S&P 500, avg of ${x.n} pick${x.n > 1 ? 's' : ''}</div>` : '<span class="muted">No results yet</span>'}</div>`; }).join('')}</div>`
-    + `<div class="tablewrap"><table><thead><tr><th>Picked</th><th>Stock</th><th>Type</th><th class="n">Return</th><th class="n">S&P 500</th><th class="n">Difference</th><th>Status</th></tr></thead><tbody>
-      ${picks.map((p) => `<tr><td>${fmtDate(p.published)}</td><td><a class="stock" href="#/stock/${esc(p.ticker)}"><b>${esc(p.ticker)}</b> <span>${esc(p.name || '')}</span></a></td><td>${name[p.category]}${p.rank > 1 ? ` #${p.rank}` : ''}</td>
-        <td class="n">${p.status === 'pending' ? '<span class="muted">starts next session</span>' : spct(p.totalReturn)}</td><td class="n">${spct(p.benchmark?.totalReturn)}</td><td class="n">${spct(p.excess)}</td>
-        <td>${p.inRankings ? 'Still ranked' : '<span class="muted">Dropped out</span>'}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No picks yet.</td></tr>'}</tbody></table></div>`;
+  const stChip = { locked: ['Entry recorded', 'good'], pending: ['Pending', 'unknown'], legacy: ['Saved by earlier version', 'unknown'], unverified: ['Entry not verifiable', 'warn'] };
+  const wcell = (w) => (!w ? '' : w.available ? `${spct(w.excess)}<div class="muted small">${spct(w.stockReturn)} vs ${spct(w.spyReturn)}</div>` : `<span class="muted small" title="${esc(w.reason || '')}">${w.pending ? `matures ${fmtDate(w.end)}` : 'unavailable'}</span>`);
+  const sumCard = (cat) => `<div class="card"><div class="place">${name[cat]}</div><table class="mini"><thead><tr><th>Window</th><th class="n">Measured</th><th class="n">Beat SPY</th><th class="n">Avg. vs SPY</th></tr></thead><tbody>
+    ${(summary?.[cat] || []).map((x) => `<tr><td>${esc(x.window)}</td><td class="n">${x.n}</td><td class="n">${x.n ? `${x.beat} of ${x.n}` : '—'}</td><td class="n">${spct(x.avgExcess)}</td></tr>`).join('')}</tbody></table></div>`;
+  const table = (cat) => { const rows = picks.filter((p) => p.category === cat); if (!rows.length) return ''; const ws = windows[cat].map(([k]) => k);
+    return `<section class="block"><h2>${name[cat]} picks</h2><div class="tablewrap"><table><thead><tr><th>Published</th><th>Stock</th><th>Entry</th><th class="n">Since entry vs S&P 500</th>${ws.map((k) => `<th class="n">${k}</th>`).join('')}<th>Status</th></tr></thead><tbody>
+      ${rows.map((p) => { const [t, c] = stChip[p.entry?.status] || [p.entry?.status, 'unknown']; return `<tr><td>${fmtDate(p.published)}</td><td><a class="stock" href="#/stock/${esc(p.ticker)}"><b>${esc(p.ticker)}</b> <span>${esc(p.name || '')}</span></a></td>
+        <td class="small">${p.entry?.price ? `${money(p.entry.price)} on ${fmtDate(p.entry.date)}${p.entry.spyPrice ? `<div class="muted">SPY ${money(p.entry.spyPrice)}</div>` : ''}` : `<span class="muted">close on ${fmtDate(p.entry?.targetDate)}</span>`} <span class="chip ${c}" title="${esc(p.entry?.note || '')}">${esc(t)}</span></td>
+        <td class="n">${p.sinceEntry?.available ? `${spct(p.sinceEntry.excess)}<div class="muted small">${spct(p.sinceEntry.stockReturn)} vs ${spct(p.sinceEntry.spyReturn)} to ${fmtDate(p.sinceEntry.end)}</div>` : `<span class="muted small">${esc(p.sinceEntry?.reason || '—')}</span>`}</td>
+        ${ws.map((k) => `<td class="n">${wcell(p.windows?.[k])}</td>`).join('')}
+        <td>${p.inRankings ? 'Still ranked' : '<span class="muted">Dropped out (kept)</span>'}</td></tr>`; }).join('')}</tbody></table></div></section>`; };
+  app.innerHTML = head('Track record', 'How past picks did', `Every ${mode} pick is saved with its date and reasoning and measured against the S&P 500 (SPY) over the same sessions. Picks stay here after they leave the rankings.`)
+    + explainer(esc(convention), picks.length ? null : 'No picks yet. A pick starts being measured at the close of the next trading session after it is published.', ['S&P 500', 'Dividend'])
+    + `<div class="sumgrid">${['short', 'long', 'dividend'].map(sumCard).join('')}</div>`
+    + ['short', 'long', 'dividend'].map(table).join('')
+    + (mode === 'live' ? '<p class="muted small">Demo picks are stored separately and never appear in live results.</p>' : '<p class="muted small">These are demo picks on synthetic data. Live picks are stored separately.</p>');
+}
+
+async function viewSources() {
+  const d = await get('/api/sources');
+  const cnt = (k) => d.rows.filter((r) => r.inputs?.[k]?.status === 'ok').length;
+  const keys = ['prices', 'dividends', 'financials', 'dividendFinancials', 'balance', 'marketCap', 'catalysts'];
+  const L = { prices: 'Prices', dividends: 'Dividends', financials: 'Fundamentals', dividendFinancials: 'Payout', balance: 'Balance sheet', marketCap: 'Market cap', catalysts: 'Events' };
+  app.innerHTML = head('Data', 'Sources and data checks', `Where every input comes from, how current it is, and whether it passed validation. Market date ${fmtDate(d.asOf)}.`)
+    + explainer('A stock is only eligible for a ranking when the inputs that ranking needs are present and current. "Empty" means the provider answered and has no records (for example, a company that pays no dividend). "Rate limited", "unavailable" or "invalid" mean the data could not be checked, so the stock is excluded rather than assumed to be fine. "Retained" means today’s request failed and the last good value is shown with its original date.', null, [])
+    + `<div class="coverage"><span>Benchmark SPY: <b>${esc(d.benchmark.status || '—')}</b>, last bar ${fmtDate(d.benchmark.lastBar)}</span>${keys.map((k) => `<span>${L[k]}: <b>${cnt(k)}</b>/${d.rows.length} ok</span>`).join('')}</div>
+    <div class="cols2" style="grid-template-columns:2fr 1fr;align-items:start"><div class="tablewrap"><table><thead><tr><th>Stock</th>${keys.map((k) => `<th>${L[k]}</th>`).join('')}</tr></thead><tbody>
+      ${d.rows.map((r) => `<tr><td>${tk(r.ticker)}</td>${keys.map((k) => { const v = r.inputs?.[k]; return `<td title="${esc([v?.source, v?.note].filter(Boolean).join(' — '))}">${v ? `<span class="chip ${ST_CLASS[v.status] || 'unknown'}">${esc(v.status.replace('_', ' '))}${v.retained ? '*' : ''}</span><div class="muted small">${esc(v.observedAt || '')}</div>` : '—'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>
+      <div class="card"><div class="place">Sector ETFs (short-term benchmarks)</div><table class="mini"><tbody>${Object.entries(d.sectors).map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v.etf || '')}</td><td><span class="chip ${ST_CLASS[v.status] || 'unknown'}">${esc(v.status || '—')}</span></td><td class="small">${fmtDate(v.lastBar)}</td></tr>`).join('')}</tbody></table>
+      <p class="muted small">* retained from an earlier refresh. Hover a cell for its source and notes. Live sources: SEC EDGAR (financials, filings), FMP / Nasdaq.com / Yahoo (prices, dividends), FRED (macro).</p></div></div>`;
 }
 
 async function viewWatchlist(params) {
@@ -401,7 +461,7 @@ async function viewMethod() {
       ${cat === 'dividend' ? `<p class="rule">Eligible: nonfinancial operating companies paying a regular dividend. Required data: yield, payout, FCF, consistency. Banks, REITs and insurers are listed separately until sector metrics exist. Special dividends are excluded only when the data labels them special.</p>` : ''}
       ${cat === 'longTerm' ? `<p class="rule">Dividend bonus: +${scoring.longTerm.dividendBonusMax} pts max, only when the dividend score ≥ ${scoring.longTerm.dividendBonusMinScore}; non-payers are not penalized. Required: ${scoring.longTerm.minAnnualYears} fiscal years of revenue, operating income and cash flow, plus market cap.</p>` : ''}
       ${cat === 'shortTerm' ? `<p class="rule">Hard filters: ≥ ${scoring.shortTerm.minHistoryDays} days of prices, ≥ $${scoring.shortTerm.minDollarVolume / 1e6}M average daily dollar volume. Extended-move penalty −${scoring.shortTerm.rules.extended.penalty} pts when the stock is up > ${scoring.shortTerm.rules.extended.ret20Above * 100}% in 20 days and > ${scoring.shortTerm.rules.extended.relAbove * 100}pp vs sector, or > ${scoring.shortTerm.rules.extended.above50dma * 100}% above its 50-day average.</p>` : ''}
-      ${cat === 'themes' ? `<p class="rule">Themes need ≥ ${scoring.themes.minEvidence} cited evidence items. Company exposure stays "Unknown" until a disclosed figure with a source is added.</p>` : ''}</div>`).join('');
+      ${cat === 'themes' ? `<p class="rule">Themes need ≥ ${scoring.themes.minIndependent} independent, dated primary sources (reports of the same event count once). SEC mention share is a supporting signal only. Market size and company exposure stay "Unknown" until a source is added.</p>` : ''}</div>`).join('');
   app.querySelectorAll('form.weights').forEach((f) => {
     f.querySelectorAll('input[type=range]').forEach((r) => r.addEventListener('input', () => { f.querySelector(`[data-n="${r.name}"]`).value = r.value; }));
     f.querySelectorAll('input[type=number]').forEach((n) => n.addEventListener('input', () => { f.querySelector(`[name="${n.dataset.n}"]`).value = n.value; }));
@@ -426,6 +486,7 @@ async function route() {
     else if (p === '/performance') await viewPerformance();
     else if (p === '/watchlist') await viewWatchlist(params);
     else if (p === '/method') await viewMethod();
+    else if (p === '/sources') await viewSources();
     else if (p.startsWith('/stock/')) await viewStock(decodeURIComponent(p.slice(7)).toUpperCase());
     else await viewShort();
   } catch (e) { app.innerHTML = `<div class="nopick"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); }
@@ -440,7 +501,7 @@ $('#refresh-menu').addEventListener('click', async (e) => {
   $('#refresh-menu').hidden = true; const b = $('#refresh-btn'); b.disabled = true; b.textContent = 'Refreshing…';
   const r = await post('/api/refresh', { scope });
   b.disabled = false; b.textContent = 'Refresh';
-  toast(r.error ? `Refresh failed: ${r.error}` : r.busy ? `Already running: ${r.running}` : `Refreshed — as of ${r.asOf}, ${r.changes} change(s)`);
+  toast(r.error ? `Refresh failed: ${r.error}` : r.busy ? `Already running: ${r.running}` : r.failed ? `Refresh failed (${r.failed}) — kept rankings from ${r.asOf}` : `Refreshed — as of ${r.asOf}, ${r.changes} change(s)`);
   await loadStatus(); route();
 });
 route();
