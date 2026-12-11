@@ -40,7 +40,7 @@ jobs:
       - name: Refresh rankings
         run: |
           node scripts/refresh.js daily
-          if [ "$(date -u +%u)" = "1" ] || ! grep -q '"lastThemes"' data/live/state.json 2>/dev/null; then node scripts/refresh.js themes; fi
+          if [ "$(date -u +%u)" = "1" ] || ! node -e "process.exit(JSON.parse(require('fs').readFileSync('data/live/state.json','utf8')).lastThemes ? 0 : 1)" 2>/dev/null; then node scripts/refresh.js themes; fi
       - name: Build valuation and export the site
         run: |
           node src/server.js > server.log 2>&1 &
