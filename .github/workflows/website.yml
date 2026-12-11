@@ -1,0 +1,67 @@
+# Refreshes live data every weekday after the U.S. close and republishes the read-only website (gh-pages branch).
+# Needs two repository secrets: SEC_USER_AGENT ("Your Name your@email.com", required by SEC EDGAR)
+# and FMP_API_KEY (optional; without it prices come from Nasdaq.com and Yahoo).
+# If anything fails, the previous website stays up unchanged.
+name: Update website
+on:
+  schedule:
+    - cron: '37 22 * * 1-5'   # 5:37 pm New York time in winter (6:37 pm in summer)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: website
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      DATA_MODE: live
+      SCHEDULER: 'off'
+      PORT: '3000'
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+      FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check settings
+        run: |
+          if [ -z "$SEC_USER_AGENT" ]; then
+            echo "::error::Add the SEC_USER_AGENT repository secret (Settings > Secrets and variables > Actions)."; exit 1; fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Restore previous data
+        uses: actions/cache/restore@v4
+        with:
+          path: data
+          key: data-${{ github.run_id }}
+          restore-keys: data-
+      - name: Refresh rankings
+        run: |
+          node scripts/refresh.js daily
+          if [ "$(date -u +%u)" = "1" ] || ! grep -q '"lastThemes"' data/live/state.json 2>/dev/null; then node scripts/refresh.js themes; fi
+      - name: Build valuation and export the site
+        run: |
+          node src/server.js > server.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:3000/api/state > /dev/null && break; sleep 2; done
+          T=$(curl -s localhost:3000/api/valuation | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).ticker||''))")
+          if [ -n "$T" ]; then for i in $(seq 1 90); do curl -sf "localhost:3000/api/valuation/$T" > /dev/null && break; sleep 10; done; fi
+          node scripts/export_site.mjs http://localhost:3000 site
+          touch site/.nojekyll
+      - name: Save data for the next run
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data
+          key: data-${{ github.run_id }}
+      - name: Publish to gh-pages
+        run: |
+          cd site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="Dividend Radar bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Website update $(date -u +%F)"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
+      - name: Server log
+        if: failure()
+        run: tail -50 server.log || true

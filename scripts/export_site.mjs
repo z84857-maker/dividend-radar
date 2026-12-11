@@ -28,6 +28,7 @@ for (const t of [...tickers].sort()) { const s = await getJson(`/api/stock/${t}`
 
 const state = JSON.parse(fs.readFileSync(path.join(out, 'api/state.json'), 'utf8'));
 const asOf = state.lastDaily?.asOf || '';
+if (!asOf) throw new Error('The app has no rankings yet (no completed daily refresh); nothing to publish.');
 for (const f of ['app.js', 'valuation.js', 'static.js', 'styles.css']) fs.copyFileSync(path.join(root, 'public', f), path.join(out, f));
 fs.mkdirSync(path.join(out, 'lib'), { recursive: true });
 fs.copyFileSync(path.join(root, 'src/valuation/model.js'), path.join(out, 'lib/model.js'));
