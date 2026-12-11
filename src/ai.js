@@ -11,6 +11,7 @@ async function claude(system, user, maxTokens = 400) {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': process.env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
     body: JSON.stringify({ model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5', max_tokens: maxTokens, system, messages: [{ role: 'user', content: user }] }),
+    signal: AbortSignal.timeout(45000), // a stuck request must not hold up a refresh; callers fall back to rule-based text
   });
   if (!res.ok) throw new Error(`Anthropic ${res.status}`);
   const j = await res.json();
