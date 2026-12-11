@@ -1,0 +1,5 @@
+node_modules/
+data/
+.env
+config/settings.env
+.DS_Store

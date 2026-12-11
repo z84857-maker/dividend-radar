@@ -1,0 +1,100 @@
+{
+  "_note": "Emerging-industry discovery universe (broader than the watchlist). In LIVE mode the app counts SEC full-text-search filing mentions per year for each keyword set (rising adoption signal) and merges any evidence you add below. Every evidence item needs a source URL and date; exposure stays 'unknown' until you add a disclosed figure with its source. Company descriptions describe business lines only — verify against the latest 10-K.",
+  "themes": [
+    {
+      "id": "dc-power",
+      "name": "AI data-center power & cooling",
+      "keywords": ["\"data center\" \"liquid cooling\"", "\"data center\" \"power demand\""],
+      "risks": [
+        { "text": "Hyperscaler capex cycles can pause abruptly", "severity": 0.5 },
+        { "text": "Grid interconnection and transformer lead times cap deployment speed", "severity": 0.3 }
+      ],
+      "tam": { "usd": null, "source": null, "asOf": null },
+      "evidence": [],
+      "companies": [
+        { "ticker": "VRT", "name": "Vertiv", "howEarns": "Sells thermal management (incl. liquid cooling) and power equipment plus services to data-center operators.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Backlog and book-to-bill in quarterly results", "Liquid-cooling revenue disclosure"] },
+        { "ticker": "ETN", "name": "Eaton", "howEarns": "Electrical segment sells switchgear, UPS and power distribution used in data centers alongside other end markets.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Data-center orders growth in Electrical Americas", "Capacity expansion announcements"] },
+        { "ticker": "POWL", "name": "Powell Industries", "howEarns": "Builds custom-engineered electrical distribution equipment; smaller company with industrial, utility and commercial customers.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Backlog mix by end market", "Gross-margin durability"] }
+      ]
+    },
+    {
+      "id": "grid-storage",
+      "name": "Grid-scale energy storage",
+      "keywords": ["\"battery energy storage\" \"utility-scale\"", "\"energy storage system\" grid"],
+      "risks": [
+        { "text": "Tariff and tax-credit policy changes alter project economics", "severity": 0.5 },
+        { "text": "Integrator margins are thin; cell price swings hit earnings", "severity": 0.4 }
+      ],
+      "tam": { "usd": null, "source": null, "asOf": null },
+      "evidence": [],
+      "companies": [
+        { "ticker": "FLNC", "name": "Fluence Energy", "howEarns": "Designs and integrates battery storage systems and sells related software/services to utilities and developers.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Contracted backlog", "Path to sustained positive operating cash flow"] },
+        { "ticker": "EOSE", "name": "Eos Energy Enterprises", "howEarns": "Early-stage maker of zinc-based long-duration batteries; revenue small relative to commitments.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Manufacturing line yield and cost per kWh", "Customer orders converting to revenue", "Cash runway"] }
+      ]
+    },
+    {
+      "id": "obesity",
+      "name": "Obesity & metabolic drugs (GLP-1 class)",
+      "keywords": ["\"GLP-1\" obesity", "\"incretin\""],
+      "risks": [
+        { "text": "Pricing pressure and payer coverage limits", "severity": 0.4 },
+        { "text": "Clinical or safety setbacks for next-generation candidates", "severity": 0.4 }
+      ],
+      "tam": { "usd": null, "source": null, "asOf": null },
+      "evidence": [],
+      "companies": [
+        { "ticker": "LLY", "name": "Eli Lilly", "howEarns": "Sells incretin-based diabetes and obesity medicines among a broader pharmaceutical portfolio.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Product revenue by brand", "Manufacturing capacity additions", "Oral candidate readouts"] },
+        { "ticker": "NVO", "name": "Novo Nordisk", "howEarns": "Sells GLP-1 diabetes and obesity medicines; files as a foreign private issuer (20-F).", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Obesity-care sales growth", "Pricing changes"] },
+        { "ticker": "VKTX", "name": "Viking Therapeutics", "howEarns": "Clinical-stage; no product revenue. Value depends on trial results, partnering or approval.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Phase 3 progress", "Partnership or financing", "Cash runway"] }
+      ]
+    },
+    {
+      "id": "space",
+      "name": "Space launch & satellite connectivity",
+      "keywords": ["\"satellite\" \"direct-to-device\"", "\"launch services\" satellite constellation"],
+      "risks": [
+        { "text": "Launch failures and schedule slips", "severity": 0.5 },
+        { "text": "Capital intensity; equity dilution for pre-revenue players", "severity": 0.5 }
+      ],
+      "tam": { "usd": null, "source": null, "asOf": null },
+      "evidence": [],
+      "companies": [
+        { "ticker": "RKLB", "name": "Rocket Lab", "howEarns": "Sells small-launch services and space systems (satellite components and spacecraft).", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Medium-lift vehicle first flight", "Space-systems backlog"] },
+        { "ticker": "ASTS", "name": "AST SpaceMobile", "howEarns": "Building a satellite network for direct-to-phone broadband; expects revenue-sharing with mobile carriers.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Satellites launched vs plan", "Commercial service start", "Funding runway"] },
+        { "ticker": "IRDM", "name": "Iridium", "howEarns": "Operates a satellite constellation and sells voice/data subscriptions, IoT and government services.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Subscriber growth", "Direct-to-device partnerships"] }
+      ]
+    },
+    {
+      "id": "nuclear",
+      "name": "Nuclear power & small modular reactors",
+      "keywords": ["\"small modular reactor\"", "\"nuclear\" \"power purchase agreement\" data center"],
+      "risks": [
+        { "text": "NRC licensing timelines", "severity": 0.6 },
+        { "text": "First-of-a-kind cost overruns", "severity": 0.5 }
+      ],
+      "tam": { "usd": null, "source": null, "asOf": null },
+      "evidence": [],
+      "companies": [
+        { "ticker": "CEG", "name": "Constellation Energy", "howEarns": "Operates a large U.S. nuclear generation fleet and sells power, including long-term contracts with large buyers.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["New long-term power contracts", "Plant uprates/restarts"] },
+        { "ticker": "BWXT", "name": "BWX Technologies", "howEarns": "Manufactures naval nuclear reactor components and nuclear fuel/components for government and commercial customers.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Commercial nuclear segment backlog", "Microreactor program awards"] },
+        { "ticker": "OKLO", "name": "Oklo", "howEarns": "Pre-revenue developer of small fast reactors; plans to sell power under long-term agreements.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["NRC license application acceptance and approval", "First plant construction", "Cash runway"] }
+      ]
+    },
+    {
+      "id": "cyber",
+      "name": "Cloud & identity security",
+      "keywords": ["\"zero trust\" security platform", "\"identity\" \"cybersecurity\" platform"],
+      "risks": [
+        { "text": "Vendor consolidation and pricing competition", "severity": 0.3 },
+        { "text": "High valuations embed sustained growth", "severity": 0.4 }
+      ],
+      "tam": { "usd": null, "source": null, "asOf": null },
+      "evidence": [],
+      "companies": [
+        { "ticker": "CRWD", "name": "CrowdStrike", "howEarns": "Sells subscription endpoint, cloud and identity security modules.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Net new ARR", "Module adoption rates"] },
+        { "ticker": "ZS", "name": "Zscaler", "howEarns": "Sells subscription cloud-delivered zero-trust network security.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Billings growth", "Large-customer count"] },
+        { "ticker": "OKTA", "name": "Okta", "howEarns": "Sells subscription identity and access management for workforce and customer identity.", "exposure": { "pct": null, "basis": null, "source": null }, "milestones": ["Current RPO growth", "Free-cash-flow margin"] }
+      ]
+    }
+  ]
+}
