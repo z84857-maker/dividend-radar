@@ -1,0 +1,130 @@
+{
+  "_note": "Valuation workspace. The subject is chosen by rule: the highest-ranked qualifying company in the Dividends view that is an operating company (banks, insurers and REITs excluded) with three fiscal years of SEC financial statements. Peers and acquisition targets are configured per subject. Every number below is an analyst assumption and is shown as such in the app and the workbook.",
+  "subjects": {
+    "LMT": {
+      "peers": [
+        "GD",
+        "NOC",
+        "LHX"
+      ],
+      "peerRationale": "Large U.S. defense primes with similar customers (U.S. government ~65\u201375% of sales), contract types and reporting.",
+      "targets": [
+        "MRCY",
+        "KTOS",
+        "AVAV"
+      ],
+      "buyerNeeds": [
+        {
+          "id": "autonomy",
+          "need": "Autonomy and crewed/uncrewed teaming",
+          "evidence": "Lockheed Martin's FY2025 10-K says it is harnessing artificial intelligence and autonomy, open-architecture systems and advanced networking; its Skunk Works unit focuses on unmanned and manned aerial systems.",
+          "url": "https://www.sec.gov/Archives/edgar/data/936468/000162828026004195/lmt-20251231.htm",
+          "source": "Lockheed Martin Form 10-K FY2025 (filed Jan. 29, 2026), Item 1. Business"
+        },
+        {
+          "id": "hypersonics",
+          "need": "Hypersonics and missile propulsion",
+          "evidence": "The FY2025 10-K lists hypersonics among Skunk Works' next-generation capabilities and describes hypersonics programs with the U.S. government.",
+          "url": "https://www.sec.gov/Archives/edgar/data/936468/000162828026004195/lmt-20251231.htm",
+          "source": "Lockheed Martin Form 10-K FY2025, Item 1. Business"
+        },
+        {
+          "id": "capacity",
+          "need": "Missile production capacity and supply-chain resilience",
+          "evidence": "The January 2026 PAC-3 MSE framework agreement raises annual interceptor capacity from about 600 to 2,000; the FY2025 10-K says a significant number of components are single or sole sourced and that failing to raise production could cost sales.",
+          "url": "https://investors.lockheedmartin.com/news-releases/news-release-details/lockheed-martin-and-department-war-advance-landmark-acquisition",
+          "source": "Lockheed Martin press release, Jan. 6, 2026; Form 10-K FY2025, Item 1A"
+        }
+      ],
+      "targetDetails": {
+        "MRCY": {
+          "need": "capacity",
+          "fit": "Mercury supplies secure processing subsystems used in missiles, radars and electronic warfare. Owning it would secure a sole-source-type input for higher missile production rates.",
+          "evidence": [
+            {
+              "type": "customer overlap",
+              "text": "Mercury's FY2026 10-K reports that Lockheed Martin accounted for 11% of its net revenue in fiscal 2026 (RTX 15%, Northrop Grumman 10%).",
+              "url": "https://www.sec.gov/Archives/edgar/data/1049521/000104952126000045/mrcy-20260703.htm",
+              "source": "Mercury Systems Form 10-K FY2026 (filed Aug. 18, 2026)"
+            }
+          ],
+          "integrationRisk": "Customer conflict: RTX (15% of fiscal 2026 revenue) and Northrop Grumman (10%) compete with Lockheed Martin and may move work away from a Lockheed-owned supplier \u2014 a revenue dis-synergy that can exceed the cost savings.",
+          "riskUrl": "https://www.sec.gov/Archives/edgar/data/1049521/000104952126000045/mrcy-20260703.htm",
+          "customerAtRisk": {
+            "name": "RTX",
+            "share": 0.15,
+            "period": "fiscal 2026",
+            "also": "Northrop Grumman 10%"
+          }
+        },
+        "KTOS": {
+          "need": "hypersonics",
+          "fit": "Kratos builds low-cost hypersonic test vehicles, solid rocket motors (Zeus) and jet-powered uncrewed aircraft (Valkyrie).",
+          "evidence": [
+            {
+              "type": "product fit",
+              "text": "In July 2026 Kratos delivered turbomachinery for Lockheed Martin's advanced ramjet propulsion program after a standalone test campaign.",
+              "url": "https://ir.kratosdefense.com/node/32921",
+              "source": "Kratos press release, July 27, 2026"
+            },
+            {
+              "type": "capacity",
+              "text": "In December 2025 Kratos issued a letter of intent for 60 full-rate-production Zeus hypersonic rocket motors from L3Harris.",
+              "url": "https://ir.kratosdefense.com/node/31851/pdf",
+              "source": "Kratos press release, Dec. 23, 2025"
+            }
+          ],
+          "integrationRisk": "Culture and incentives: Kratos invests its own capital ahead of customer demand; folding it into a prime's cost-plus processes could slow exactly what makes it valuable, and its valuation already prices in that growth.",
+          "riskUrl": "https://www.nasdaq.com/press-release/kratos-issues-letter-intent-60-full-rate-production-zeus-hypersonic-system-rocket"
+        },
+        "AVAV": {
+          "need": "autonomy",
+          "fit": "AeroVironment makes small uncrewed aircraft, loitering munitions and launched effects (Switchblade, Mayhem 10) and counter-drone systems.",
+          "evidence": [
+            {
+              "type": "product fit",
+              "text": "In July 2026 AV teamed with Applied Intuition to add collaborative autonomy and swarm behaviors to its Mayhem 10 launched-effects system for the U.S. Army.",
+              "url": "https://investor.avinc.com/node/21251",
+              "source": "AeroVironment press release, July 29, 2026"
+            },
+            {
+              "type": "distribution",
+              "text": "Lockheed Martin and AeroVironment previously agreed to jointly pursue unmanned aircraft opportunities, combining Lockheed's systems integration with AV's UAS know-how.",
+              "url": "https://intelligencecommunitynews.com/lockheed-and-aerovironment-join-forces-to-pursue-uas-opportunities/",
+              "source": "Intelligence Community News"
+            }
+          ],
+          "integrationRisk": "Integration on integration: AV is still absorbing its BlueHalo acquisition; a second ownership change risks key-engineer attrition in a talent-scarce autonomy market.",
+          "riskUrl": "https://investor.avinc.com/node/21251"
+        }
+      },
+      "subsequentEvents": [
+        {
+          "date": "2026-10-26",
+          "text": "Lockheed Martin closed its $3.45 billion acquisition of Ultra Maritime after the September 27, 2026 balance sheet. The bridge does not adjust for it: cash paid is assumed equal to the value of the business acquired (value-neutral), and the forecast does not include Ultra Maritime's cash flows.",
+          "url": "https://news.lockheedmartin.com/2026-10-26-Lockheed-Martin-Closes-Ultra-Maritime-Acquisition"
+        }
+      ]
+    }
+  },
+  "assumptions": {
+    "equityRiskPremium": 0.05,
+    "equityRiskPremiumNote": "Analyst assumption: 5.0% U.S. equity risk premium (mid-range of commonly used 4\u20136%).",
+    "terminalGrowth": 0.025,
+    "terminalGrowthNote": "Analyst assumption: 2.5% long-run nominal growth, below long-run nominal GDP growth and below the 10-year Treasury yield.",
+    "betaMethod": "bottom-up",
+    "betaNote": "Two-year weekly regression betas against SPY for the company and its peers, Blume-adjusted (0.67 \u00d7 raw + 0.33), unlevered with market debt/equity, peer median relevered at the company's debt/equity.",
+    "pensionTreatment": "after-tax",
+    "pensionNote": "Accrued pension liabilities on the balance sheet are treated as a debt-like claim, net of tax at the model tax rate (contributions are tax-deductible)."
+  },
+  "acquisition": {
+    "runRateSynergyPctOfTargetRevenue": 0.03,
+    "synergyNote": "Analyst assumption: pre-tax run-rate cost synergies of 3% of target revenue (procurement, facilities and overhead), phased 25% / 75% / 100% over years 1\u20133, growing with terminal growth after year 3.",
+    "integrationCostMultiple": 1.0,
+    "integrationNote": "Analyst assumption: one-time integration costs equal to 1.0\u00d7 run-rate synergies, spent 60% / 40% in years 1\u20132.",
+    "buyerRetainedShare": 0.5,
+    "retainedNote": "Analyst assumption: the buyer keeps at least 50% of the net present value of synergies; the rest is the most it would pay away as premium.",
+    "proposedPremium": 0.3,
+    "proposedPremiumNote": "Analyst assumption: proposed offer at a 30% premium to the unaffected price, within typical U.S. public-company control premiums."
+  }
+}

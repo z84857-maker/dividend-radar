@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { refreshDaily, refreshThemes, rescore, mode, priceSource, DATA_VERSION, configError } from './pipeline.js';
 import { windowSummary, WINDOWS } from './performance.js';
+import { buildBundle, loadBundle, BUNDLE_VERSION } from './valuation/build.js';
+import { analyze, selectSubject } from './valuation/analysis.js';
 import { loadConfig, loadState, saveState, loadSnapshots, effectiveScoring, resetData } from './store.js';
 import { nowET, isTradingDay, lastCompletedSession } from './calendar.js';
 import { aiEnabled } from './ai.js';
@@ -19,7 +21,7 @@ async function run(kind, reason) {
   if (busy) return { busy: true, running: busy };
   busy = kind;
   try {
-    if (kind === 'daily') return await refreshDaily({ reason });
+    if (kind === 'daily') { const r = await refreshDaily({ reason }); valuationOnStart(); return r; }
     if (kind === 'themes') return await refreshThemes({ reason });
     if (kind === 'rescore') return await rescore();
     if (kind === 'all') { const a = await refreshDaily({ reason }); await refreshThemes({ reason }); return a; }
@@ -100,6 +102,19 @@ async function api(req, res, url) {
     return ok(res, { mode: mode(), picks: picks.slice().reverse(), summary: windowSummary(picks), windows: WINDOWS, benchmark: cfg.watchlist.benchmark,
       convention: 'Entry is the closing price on the first trading session after a pick is published. The entry date, entry price and SPY close on that same session are saved once and never changed. Returns use one split-adjusted price basis; cash dividends with ex-dates after entry are added once and not reinvested, for both the stock and SPY. Both are measured over identical sessions; if a price bar or dividend data is missing the result is shown as unavailable.' });
   }
+  if (p === '/api/valuation') {
+    const sel = selectSubject(st, loadSnapshots(), loadConfig());
+    const b = sel.ticker ? loadBundle(sel.ticker) : null;
+    return ok(res, { ...sel, bundle: b ? { asOf: b.asOf, builtAt: b.builtAt, retrievalError: b.retrievalError || null } : null, building: valuationBusy });
+  }
+  const vm = p.match(/^\/api\/valuation\/([A-Z.]{1,8})$/);
+  if (vm) {
+    const b = loadBundle(vm[1]);
+    if (!b) return ok(res, { error: valuationBusy ? 'Building the valuation dataset — this takes a minute or two.' : 'No valuation dataset yet.', building: valuationBusy }, 404);
+    return ok(res, analyze(b, { config: loadConfig(), state: st }));
+  }
+  const vr = p.match(/^\/api\/valuation\/([A-Z.]{1,8})\/refresh$/);
+  if (vr && req.method === 'POST') { startValuation(vr[1], 'manual'); return ok(res, { started: true }); }
   if (p === '/api/sources') {
     const snaps = loadSnapshots();
     const rows = st.watchlist.map((w) => ({ ticker: w.ticker, name: w.name, inputs: snaps[w.ticker]?.inputs || null, sources: snaps[w.ticker]?.sources || [], errors: snaps[w.ticker]?.dataErrors || [] }));
@@ -146,11 +161,18 @@ async function api(req, res, url) {
   return ok(res, { error: 'Not found' }, 404);
 }
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.json': 'application/json', '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation', '.md': 'text/markdown; charset=utf-8' };
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   try {
     if (url.pathname.startsWith('/api/')) return await api(req, res, url);
+    if (url.pathname === '/lib/model.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' }); return fs.createReadStream(path.resolve('src/valuation/model.js')).pipe(res); }
+    if (url.pathname.startsWith('/exports/')) {
+      const EXP = path.resolve('exports'), ef = path.join(EXP, path.basename(url.pathname));
+      if (!ef.startsWith(EXP) || !fs.existsSync(ef)) return ok(res, { error: 'Export not generated yet — run the export scripts (see README).' }, 404);
+      res.writeHead(200, { 'content-type': TYPES[path.extname(ef)] || 'application/octet-stream', 'content-disposition': `attachment; filename="${path.basename(ef)}"` });
+      return fs.createReadStream(ef).pipe(res);
+    }
     let f = path.join(PUBLIC, path.normalize(url.pathname).replace(/^(\.\.[/\\])+/, ''));
     if (!f.startsWith(PUBLIC) || !fs.existsSync(f) || fs.statSync(f).isDirectory()) f = path.join(PUBLIC, 'index.html');
     res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' });
@@ -158,6 +180,25 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); ok(res, { error: e.message }, 500); }
 });
 
+let valuationBusy = null;
+async function startValuation(ticker, reason) {
+  if (valuationBusy || configError() || mode() !== 'live') return;
+  valuationBusy = ticker;
+  try {
+    const st = loadState(loadConfig());
+    const sel = selectSubject(st, loadSnapshots(), loadConfig());
+    const set = { subject: ticker, ...(loadConfig().valuation?.subjects?.[ticker] || { peers: [], targets: [] }), benchmark: 'SPY' };
+    await buildBundle({ set, asOf: st.lastDaily?.asOf || lastCompletedSession(), ranking: sel.ticker === ticker ? sel.ranking : null, log: console.log });
+  } catch (e) { console.error(`[valuation] ${e.message}`); }
+  valuationBusy = null;
+}
+function valuationOnStart() {
+  const st = loadState(loadConfig());
+  const sel = selectSubject(st, loadSnapshots(), loadConfig());
+  if (!sel.ticker) return;
+  const b = loadBundle(sel.ticker);
+  if (!b || b.version !== BUNDLE_VERSION || b.asOf < (st.lastDaily?.asOf || '')) setTimeout(() => startValuation(sel.ticker, 'start'), 3000);
+}
 const st1 = loadState(loadConfig()); // also migrates the old single-file layout into data/<mode>/
 if (configError()) console.error(`CONFIGURATION ERROR: ${configError()}\nThe dashboard will start but will not refresh until this is fixed.`);
 else if (!st1.lastDaily || st1.lastDaily.dataVersion !== DATA_VERSION || (mode() === 'live' && st1.lastDaily.asOf < lastCompletedSession())) {
@@ -167,4 +208,5 @@ else if (!st1.lastDaily || st1.lastDaily.dataVersion !== DATA_VERSION || (mode()
 server.listen(PORT, () => {
   console.log(`Dividend Radar on http://localhost:${PORT}  (mode: ${mode()}${mode() === 'demo' ? ' — synthetic data' : ` — SEC + ${priceSource()}`}, AI: ${aiEnabled() ? 'on' : 'off'})`);
   setInterval(schedulerTick, 60_000);
+  valuationOnStart();
 });

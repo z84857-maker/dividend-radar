@@ -171,6 +171,51 @@ Live mode (`DATA_MODE=live`) without `SEC_USER_AGENT` is a configuration error s
 - **Same sessions:** the stock and SPY are measured from the same entry session to the same end session. If either lacks a bar, or dividend data could not be loaded, the result says *unavailable*.
 - **Windows:** 1, 4 and 8 weeks for short-term picks; 1, 3 and 5 years for long-term and dividend picks; plus return since entry. Each window is fixed once it matures. The page shows sample sizes and how many picks beat SPY. Picks that drop out of the rankings stay in the record. Demo picks never appear in live results.
 
+## Valuation workspace (Valuation tab)
+
+One question per company: **what would have to be true about this business for today's share price to make sense?**
+
+**Which company.** The highest-ranked qualifying stock in the Dividends view that is an operating company (banks, insurers and REITs need different valuation methods and are skipped) with three fiscal years of SEC statements. An **Analyze valuation** button appears beside it in the rankings and on its stock page. The view shows its rank, ranking date, share price with source and fetch time, and the filing period used. Peers and acquisition targets are configured in `config/valuation.json`.
+
+**Traceable data.** On start (and after each daily refresh) the app downloads SEC company facts for the company, three peers and three targets, then every filing document that supplies a figure. Each figure is searched in the document text, in the document's reporting scale, just after its line label, and the statement it sits under is recorded. Every input keeps the document title, URL, fiscal period, filing date, table/section, reported units, normalized value and verification result. Only filings filed on or before the valuation date are used. All share prices are closes on one common date. If retrieval fails, the last verified dataset stays up with its date. Inputs the filings don't support stay visibly missing. The view color-codes **Reported**, **Calculated** and **Assumption**.
+
+**Model.** Three fiscal years of revenue, operating income, D&A, capital expenditures and operating working capital (current assets − cash − short-term investments − (current liabilities − current debt − short-term borrowings)). Five forecast years from trailing-twelve-month results:
+
+- UFCF = operating income × (1 − tax) + D&A − capex − increase in operating working capital.
+- Default margins, tax rate, D&A and capex are three-year averages. Working capital is held at its latest ratio to revenue. Revenue growth defaults to the historical CAGR, and each assumption shows the history it comes from.
+- WACC uses CAPM with the 10-year Treasury on the valuation date (FRED DGS10), a bottom-up beta (peer median of Blume-adjusted two-year weekly betas, unlevered and relevered), a 5.0% equity risk premium (assumption) and the TTM interest rate on debt.
+- Terminal value uses perpetual growth, and the model refuses a WACC at or below terminal growth.
+- The equity bridge subtracts dated debt, after-tax accrued pension and noncontrolling interests, and adds cash. Value per share uses the latest cover-page share count.
+
+**Reverse DCF.** Bisection finds the constant five-year revenue growth that reproduces the price, holding everything else fixed, and verifies the price is reproduced within one cent. If no rate in −20%…+40% works, the view explains why. Implied growth is compared with history and with three peers solved the same way. One-at-a-time sensitivities over stated ranges identify the most influential assumption, and a WACC × terminal-growth grid is shown. Every assumption is editable in the browser, which recalculates with the same `model.js` the server uses, and **Reset** restores the defaults.
+
+**Acquisition pitch.** The company is treated as a hypothetical buyer:
+
+- Buyer needs come from its 10-K and investor-relations releases.
+- Three targets are compared on one price date: size, growth, margin, EV and multiples, with cited evidence of fit and one integration risk each.
+- The recommendation rule ranks a customer relationship disclosed in a filing above product fit shown in press releases, then positive margin, then synergy headroom.
+- Walk-away equity value = standalone value + PV of after-tax synergies − PV of integration costs − value the buyer keeps. A half-synergy case and the synergies needed to justify a typical 30% premium are shown.
+
+**Earnings quality.** Standalone quarters are derived from year-to-date cash-flow statements:
+
+- A quarter is flagged when net income rose and operating cash flow fell against the same quarter a year earlier.
+- Flagged quarters are explained with the cash-flow working-capital lines (receivables, contract assets, inventories, payables, customer advances), pension contributions and disclosed one-time charges.
+- Each flag is classified **timing** (the lines that absorbed cash returned at least half of it within three quarters), **persistent**, **one-time base effect** or **unresolved**.
+
+**Exports** (`exports/`, regenerate with `scripts/export_all.sh` while the app runs; needs Python with `openpyxl`, `python-pptx`, LibreOffice, and `npm install --no-save pptxgenjs`):
+
+| File | What it is |
+|---|---|
+| `LMT_valuation_model.xlsx` | Formula-driven model: Sources, Historical, Assumptions, DCF, Reverse DCF, Peers, Acquisitions, Earnings Quality, Audit (live checks) |
+| `LMT_valuation_model_TEST_with_errors.xlsx` | Test copy with four documented errors (units in thousands, wrong share-count period, reversed working-capital sign, broken reference) and an Audit results sheet |
+| `LMT_audit_report.json` | Deterministic findings (cell, expected relationship, observed discrepancy, correction, measured impact), AI explanations, precision and recall |
+| `LMT_acquisition_pitch.pptx` | Five slides: objective, three-target comparison, preferred target, proposed price and walk-away ceiling, principal risk |
+| `LMT_verification_report.md` | Web vs Excel agreement, files open, source links |
+
+The auditor (`scripts/audit_workbook.py`) reads formulas from the workbook itself and values from a recalculated temporary copy, so it never alters the file it audits. Cells that only inherit an error are listed as affected, not counted as findings. Each error's impact is measured by recalculating a copy containing only that error. Explanations of financial impact come from an AI model: they are generated live with `ANTHROPIC_API_KEY`, otherwise the stored explanations Claude wrote for these findings are used and labeled.
+
+**Limits.** The auditor's checks were written knowing the four error types, so its 100% precision and recall on the test copy show the checks work, not that they would catch every unknown error. Peer and target figures are from SEC structured data; three peers don't tag interest expense separately, so their cost of debt is the median of the others (labeled). Cash flows between the latest balance sheet and the valuation date are not modeled separately. Lockheed Martin's Ultra Maritime acquisition (closed Oct. 26, 2026, after the last balance sheet) is treated as value-neutral and disclosed. Synergy, premium and risk-premium inputs are analyst assumptions and are labeled as such everywhere.
+
 ## Customize
 
 - **Watchlist:** use the in-app editor, or edit `config/watchlist.json` (32 tickers by default, including JPM and O to show separate evaluation).
@@ -179,7 +224,7 @@ Live mode (`DATA_MODE=live`) without `SEC_USER_AGENT` is a configuration error s
 
 ## Verification (`npm test`)
 
-35 tests, all with fictional fixtures (no network):
+43 tests, all with fictional fixtures (no network):
 
 1. A falling share price raises dividend yield without changing payout or FCF coverage.
 2. A dividend cut drops the stock from the #1 dividend spot and appears in "What changed?" with its drivers.
@@ -219,7 +264,10 @@ src/
   performance.js locked entries, windows, benchmark comparison
   ai.js          optional Claude summaries; rule-based fallback
   calendar.js    NYSE trading days
-public/      index.html · app.js · styles.css   (no build step)
+  valuation/     dataset.js (SEC facts → traceable inputs) · verify.js (figures vs filing text) · model.js (DCF, reverse DCF; shared with the browser)
+                 analysis.js · earningsQuality.js · acquisition.js · build.js (live retrieval on the machine with network access)
+scripts/     export_workbook.py · audit_workbook.py · export_pitch.cjs · verify_valuation.py · export_all.sh
+public/      index.html · app.js · valuation.js · styles.css   (no build step)
 test/        scenarios.test.js
 data/        settings.json · demo/ · live/ · cache/   (created at runtime)
 ```

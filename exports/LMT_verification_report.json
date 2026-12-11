@@ -1,0 +1,573 @@
+{
+ "asOf": "2026-12-11",
+ "priceDate": "2026-12-10",
+ "ticker": "LMT",
+ "agreement": {
+  "checked": 63,
+  "agree": 63,
+  "rows": [
+   {
+    "item": "Value per share",
+    "web": 658.5364430215868,
+    "excel": 658.536443021587,
+    "tolerance": 0.005,
+    "unit": "$ (shown to cents)",
+    "agree": true
+   },
+   {
+    "item": "Enterprise value",
+    "web": 170022.8621624306,
+    "excel": 170022.862162431,
+    "tolerance": 0.5,
+    "unit": "$mm (shown to $1mm)",
+    "agree": true
+   },
+   {
+    "item": "Equity value",
+    "web": 152124.97394708218,
+    "excel": 152124.973947082,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "PV of terminal value",
+    "web": 135539.82221000633,
+    "excel": 135539.822210006,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Terminal value share of EV",
+    "web": 0.7971858636312036,
+    "excel": 0.797185863631204,
+    "tolerance": 0.005,
+    "unit": "fraction (shown to 1%)",
+    "agree": true
+   },
+   {
+    "item": "Value vs price",
+    "web": 0.06498980030983548,
+    "excel": 0.0649898003098355,
+    "tolerance": 0.0005,
+    "unit": "fraction (shown to 0.1%)",
+    "agree": true
+   },
+   {
+    "item": "Year 1 revenue",
+    "web": 83378.42942053848,
+    "excel": 83378.4294205385,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 1 unlevered FCF",
+    "web": 7599.34619100937,
+    "excel": 7599.34619100937,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 1 discount factor",
+    "web": 0.9441276170225448,
+    "excel": 0.944127617022545,
+    "tolerance": 5e-05,
+    "unit": "shown to 4 dp",
+    "agree": true
+   },
+   {
+    "item": "Year 2 revenue",
+    "web": 87870.50018499061,
+    "excel": 87870.5001849906,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 2 unlevered FCF",
+    "web": 8008.7662423443135,
+    "excel": 8008.76624234431,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 2 discount factor",
+    "web": 0.8780469220327116,
+    "excel": 0.878046922032712,
+    "tolerance": 5e-05,
+    "unit": "shown to 4 dp",
+    "agree": true
+   },
+   {
+    "item": "Year 3 revenue",
+    "web": 92604.58438017157,
+    "excel": 92604.5843801716,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 3 unlevered FCF",
+    "web": 8440.244083155072,
+    "excel": 8440.24408315507,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 3 discount factor",
+    "web": 0.8167532084032739,
+    "excel": 0.816753208403274,
+    "tolerance": 5e-05,
+    "unit": "shown to 4 dp",
+    "agree": true
+   },
+   {
+    "item": "Year 4 revenue",
+    "web": 97593.7206476621,
+    "excel": 97593.7206476621,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 4 unlevered FCF",
+    "web": 8894.968092161671,
+    "excel": 8894.96809216167,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 4 discount factor",
+    "web": 0.7597382175120133,
+    "excel": 0.759738217512013,
+    "tolerance": 5e-05,
+    "unit": "shown to 4 dp",
+    "agree": true
+   },
+   {
+    "item": "Year 5 revenue",
+    "web": 102851.6500949093,
+    "excel": 102851.650094909,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 5 unlevered FCF",
+    "web": 9374.190672812623,
+    "excel": 9374.19067281263,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Year 5 discount factor",
+    "web": 0.706703265086332,
+    "excel": 0.706703265086332,
+    "tolerance": 5e-05,
+    "unit": "shown to 4 dp",
+    "agree": true
+   },
+   {
+    "item": "WACC",
+    "web": 0.07509885894934926,
+    "excel": 0.0750988589493493,
+    "tolerance": 5e-05,
+    "unit": "fraction (shown to 0.01%)",
+    "agree": true
+   },
+   {
+    "item": "Cost of equity",
+    "web": 0.07937103738393364,
+    "excel": 0.0793710373839336,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "Beta (relevered)",
+    "web": 0.6014207476786729,
+    "excel": 0.601420747678673,
+    "tolerance": 0.005,
+    "unit": "shown to 2 dp",
+    "agree": true
+   },
+   {
+    "item": "Pre-tax cost of debt",
+    "web": 0.05312713435457118,
+    "excel": 0.0531271343545712,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "History behind revenueGrowth",
+    "web": 0.05387569417739124,
+    "excel": 0.0538756941773912,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "History behind ebitMargin",
+    "web": 0.10920871274871091,
+    "excel": 0.109208712748711,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "History behind taxRate",
+    "web": 0.14680339884499075,
+    "excel": 0.146803398844991,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "History behind daPct",
+    "web": 0.021862109301740026,
+    "excel": 0.02186210930174,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "History behind capexPct",
+    "web": 0.02357205427621954,
+    "excel": 0.0235720542762195,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "History behind owcPct",
+    "web": 0.0063324738358865465,
+    "excel": 0.00633247383588655,
+    "tolerance": 5e-05,
+    "unit": "fraction",
+    "agree": true
+   },
+   {
+    "item": "Reverse DCF: implied price at solved growth",
+    "web": 618.35,
+    "excel": 618.350000000732,
+    "tolerance": 0.01,
+    "unit": "$ (must reproduce the price within one cent)",
+    "agree": true
+   },
+   {
+    "item": "Historical UFCF FY2023",
+    "web": 7373.503581131144,
+    "excel": 7373.50358113114,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Historical UFCF FY2024",
+    "web": 7611.297106109325,
+    "excel": 7611.29710610933,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Historical UFCF FY2025",
+    "web": 8102.548632218844,
+    "excel": 8102.54863221884,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "MRCY walk-away per share",
+    "web": 94.87489989755919,
+    "excel": 94.8748998975592,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "MRCY walk-away, half synergies",
+    "web": 92.94638318412466,
+    "excel": 92.9463831841247,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "MRCY proposed price",
+    "web": 92.94638318412466,
+    "excel": 92.9463831841247,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "MRCY EV / EBITDA",
+    "web": 55.037232110740625,
+    "excel": 55.0372321107406,
+    "tolerance": 0.05,
+    "unit": "shown to 0.1x",
+    "agree": true
+   },
+   {
+    "item": "KTOS walk-away per share",
+    "web": 34.860495270687345,
+    "excel": 34.8604952706873,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "KTOS walk-away, half synergies",
+    "web": 33.84464422460382,
+    "excel": 33.8446442246038,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "KTOS proposed price",
+    "web": 33.84464422460382,
+    "excel": 33.8446442246038,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "KTOS EV / EBITDA",
+    "web": 57.569587256182466,
+    "excel": 57.5695872561825,
+    "tolerance": 0.05,
+    "unit": "shown to 0.1x",
+    "agree": true
+   },
+   {
+    "item": "AVAV walk-away per share",
+    "web": 148.8725995022593,
+    "excel": 148.872599502259,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "AVAV walk-away, half synergies",
+    "web": 144.11953131683114,
+    "excel": 144.119531316831,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "AVAV proposed price",
+    "web": 144.11953131683114,
+    "excel": 144.119531316831,
+    "tolerance": 0.005,
+    "unit": "$",
+    "agree": true
+   },
+   {
+    "item": "AVAV EV / EBITDA",
+    "web": 600.4694993668712,
+    "excel": 600.469499366872,
+    "tolerance": 0.05,
+    "unit": "shown to 0.1x",
+    "agree": true
+   },
+   {
+    "item": "Q4 FY2022 operating cash flow (derived)",
+    "web": 1928.0,
+    "excel": 1928,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q1 FY2023 operating cash flow (derived)",
+    "web": 1564.0,
+    "excel": 1564,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q2 FY2023 operating cash flow (derived)",
+    "web": 1100.0,
+    "excel": 1100,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q3 FY2023 operating cash flow (derived)",
+    "web": 2891.0,
+    "excel": 2891,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q4 FY2023 operating cash flow (derived)",
+    "web": 2365.0,
+    "excel": 2365,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q1 FY2024 operating cash flow (derived)",
+    "web": 1635.0,
+    "excel": 1635,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q2 FY2024 operating cash flow (derived)",
+    "web": 1876.0,
+    "excel": 1876,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q3 FY2024 operating cash flow (derived)",
+    "web": 2438.0,
+    "excel": 2438,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q4 FY2024 operating cash flow (derived)",
+    "web": 1023.0,
+    "excel": 1023,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q1 FY2025 operating cash flow (derived)",
+    "web": 1409.0,
+    "excel": 1409,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q2 FY2025 operating cash flow (derived)",
+    "web": 201.0,
+    "excel": 201,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q3 FY2025 operating cash flow (derived)",
+    "web": 3728.0,
+    "excel": 3728,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q4 FY2025 operating cash flow (derived)",
+    "web": 3219.0,
+    "excel": 3219,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q1 FY2026 operating cash flow (derived)",
+    "web": 220.0,
+    "excel": 220,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q2 FY2026 operating cash flow (derived)",
+    "web": 3235.0,
+    "excel": 3235,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   },
+   {
+    "item": "Q3 FY2026 operating cash flow (derived)",
+    "web": 3438.0,
+    "excel": 3438,
+    "tolerance": 0.5,
+    "unit": "$mm",
+    "agree": true
+   }
+  ]
+ },
+ "files": [
+  {
+   "file": "LMT_valuation_model.xlsx",
+   "opens": true,
+   "convertsToPdf": true,
+   "detail": "9 sheets: Sources, Historical, Assumptions, DCF, Reverse DCF, Peers, Acquisitions, Earnings Quality, Audit"
+  },
+  {
+   "file": "LMT_valuation_model_TEST_with_errors.xlsx",
+   "opens": true,
+   "convertsToPdf": true,
+   "detail": "11 sheets: Sources, Historical, Assumptions, DCF, Reverse DCF, Peers, Acquisitions, Earnings Quality, Audit, Injected errors, Audit results"
+  },
+  {
+   "file": "LMT_acquisition_pitch.pptx",
+   "opens": true,
+   "convertsToPdf": true,
+   "detail": "5 slides:  |  |  |  | "
+  }
+ ],
+ "sources": {
+  "figures": 101,
+  "linkToIntendedFiling": 101,
+  "verifiedInText": 99,
+  "numberOnly": [
+   {
+    "input": "Common shares outstanding (cover page) (as of 2026-10-19)",
+    "url": "https://www.sec.gov/Archives/edgar/data/936468/000162828026066928/lmt-20260927.htm",
+    "accession": "0001628280-26-066928",
+    "linksToIntendedFiling": true,
+    "verification": "number-only",
+    "section": "not identified"
+   }
+  ],
+  "notFound": [
+   {
+    "input": "Current maturities of debt (as of 2026-09-27)",
+    "url": "https://www.sec.gov/Archives/edgar/data/936468/000162828026066928/lmt-20260927.htm",
+    "accession": "0001628280-26-066928",
+    "linksToIntendedFiling": true,
+    "verification": "not-found",
+    "section": null
+   }
+  ],
+  "documents": [
+   "https://www.sec.gov/Archives/edgar/data/936468/000093646824000010/lmt-20231231.htm",
+   "https://www.sec.gov/Archives/edgar/data/936468/000093646825000009/lmt-20241231.htm",
+   "https://www.sec.gov/Archives/edgar/data/936468/000162828026004195/lmt-20251231.htm",
+   "https://www.sec.gov/Archives/edgar/data/936468/000162828026066928/lmt-20260927.htm"
+  ],
+  "note": "Each document was downloaded from SEC EDGAR when the dataset was built; a figure counts as verified when its value, in the document's reporting scale, appears just after its line label."
+ },
+ "lookAhead": {
+  "maxFiled": "2026-10-22",
+  "priceDate": "2026-12-10",
+  "riskFreeDate": "2026-12-10",
+  "ok": true
+ }
+}

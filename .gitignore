@@ -3,3 +3,4 @@ data/
 .env
 config/settings.env
 .DS_Store
+__pycache__/

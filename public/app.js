@@ -1,3 +1,4 @@
+import { viewValuation } from './valuation.js';
 // Dividend Radar dashboard — vanilla JS, hash routing, renders JSON from the local API.
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -91,12 +92,14 @@ function card(x, i, body) {
     <div class="cardhead"><div><h3><a href="#/stock/${esc(x.ticker)}">${esc(x.name)}</a></h3><div class="muted">${esc(x.ticker)} · ${esc(x.industry || x.sector || '')}</div></div>${scoreBox(x.score)}</div>
     ${thesisHtml(x.thesis)}${body}</div>`;
 }
+let VALUATION_ELIGIBLE = new Set();
+async function loadValuationEligible() { try { const v = await get('/api/valuation'); VALUATION_ELIGIBLE = new Set([v.ticker].filter(Boolean)); } catch { /* optional */ } }
 function rankingTable(r, cols) {
   if (!r?.table?.length) return '';
   const row = (x) => `<tr class="${x.qualifies ? '' : 'dim'}"><td class="rk">${x.rank ?? ''}</td><td><a class="stock" href="#/stock/${esc(x.ticker)}"><b>${esc(x.ticker)}</b> <span>${esc(x.name)}</span></a></td>
       <td class="n"><span class="sbar"><i style="width:${Math.max(0, Math.min(100, x.score ?? 0))}%"></i></span> ${x.score == null ? '—' : Math.round(x.score)}</td>
       ${cols.map((c) => `<td class="n">${c[1](x.metrics || {}, x)}</td>`).join('')}
-      <td class="st">${x.qualifies ? '<span class="ok">Qualifies</span>' : x.excluded ? `<span class="muted" title="${esc(x.exclusions.join('; '))}">Excluded: ${esc(shortReason(x.exclusions[0]))}</span>` : `<span class="muted">${esc(shortReason(x.reason))}</span>`}</td></tr>`;
+      <td class="st">${VALUATION_ELIGIBLE.has(x.ticker) && x.qualifies ? `<a class="vbtn" href="#/valuation/${esc(x.ticker)}">Analyze valuation</a> ` : ''}${x.qualifies ? '<span class="ok">Qualifies</span>' : x.excluded ? `<span class="muted" title="${esc(x.exclusions.join('; '))}">Excluded: ${esc(shortReason(x.exclusions[0]))}</span>` : `<span class="muted">${esc(shortReason(x.reason))}</span>`}</td></tr>`;
   const top = r.table.slice(0, 10), rest = r.table.slice(10);
   const thead = `<thead><tr><th></th><th>Stock</th><th class="n">Score</th>${cols.map((c) => `<th class="n">${c[0]}</th>`).join('')}<th>Status</th></tr></thead>`;
   return `<section class="block"><h2>All stocks</h2><div class="tablewrap"><table>${thead}<tbody>${top.map(row).join('')}</tbody>
@@ -325,7 +328,7 @@ async function viewStock(t) {
       <div><div class="horizon">${esc(s.sector || '')} · ${esc(s.industry || '')}${s.demo ? ' · <span class="chip demo">demo data</span>' : ''}</div>
         <h1>${esc(s.name)} <span class="tkr">${esc(s.ticker)}</span></h1>
         <div class="pxline"><b>${money(P.last ?? s.price?.last)}</b> ${ch != null ? spct(ch, 2) : ''} <span class="muted small">close ${fmtDate(P.date || s.price?.date)}</span></div></div>
-      <div>${d.inWatchlist ? '<span class="pill good">On watchlist</span>' : `<button class="btn" id="addwl">Add to watchlist</button>`}</div>
+      <div>${VALUATION_ELIGIBLE.has(t) ? `<a class="btn" href="#/valuation/${esc(t)}">Analyze valuation</a> ` : ''}${d.inWatchlist ? '<span class="pill good">On watchlist</span>' : `<button class="btn" id="addwl">Add to watchlist</button>`}</div>
     </div>
     ${flagsHtml(flags)}
     ${inShort(s, A, d)}
@@ -476,7 +479,7 @@ async function route() {
   const params = new URLSearchParams(qs || '');
   document.querySelectorAll('#nav a').forEach((a) => a.classList.toggle('active', a.getAttribute('href') === `#${p}`));
   try {
-    if (!STATE) await loadStatus();
+    if (!STATE) { await loadStatus(); await loadValuationEligible(); }
     if (p === '/short') await viewShort();
     else if (p === '/long') await viewLong();
     else if (p === '/emerging') await viewEmerging();
@@ -487,6 +490,8 @@ async function route() {
     else if (p === '/watchlist') await viewWatchlist(params);
     else if (p === '/method') await viewMethod();
     else if (p === '/sources') await viewSources();
+    else if (p === '/valuation') await viewValuation(null);
+    else if (p.startsWith('/valuation/')) await viewValuation(decodeURIComponent(p.slice(11)).toUpperCase());
     else if (p.startsWith('/stock/')) await viewStock(decodeURIComponent(p.slice(7)).toUpperCase());
     else await viewShort();
   } catch (e) { app.innerHTML = `<div class="nopick"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); }

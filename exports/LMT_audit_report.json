@@ -1,0 +1,229 @@
+{
+ "workbook": "LMT_valuation_model.xlsx",
+ "testCopy": "LMT_valuation_model_TEST_with_errors.xlsx",
+ "labeledCells": {
+  "faulty": 8,
+  "correct": 314
+ },
+ "testCopy_results": {
+  "findings": 8,
+  "cellsFlagged": 8,
+  "truePositives": 8,
+  "falsePositives": 0,
+  "falseNegatives": 0,
+  "precision": 1.0,
+  "recall": 1.0,
+  "valuePerShare": "#NAME?"
+ },
+ "original_results": {
+  "findings": 0,
+  "falsePositives": 0,
+  "valuePerShare": 658.536443021587,
+  "agreesWithWeb": true
+ },
+ "errors": [
+  {
+   "id": "E1",
+   "type": "units: thousands vs millions",
+   "cells": [
+    "Historical!G18"
+   ],
+   "detected": true,
+   "cellsFlagged": 1,
+   "impact": {
+    "valuePerShare": 2098.62181595214,
+    "original": 658.536443021587,
+    "change": 1440.085372930553
+   }
+  },
+  {
+   "id": "E2",
+   "type": "share count from the wrong period",
+   "cells": [
+    "Assumptions!C8"
+   ],
+   "detected": true,
+   "cellsFlagged": 1,
+   "impact": {
+    "valuePerShare": 646.045447382993,
+    "original": 658.536443021587,
+    "change": -12.490995638594086
+   }
+  },
+  {
+   "id": "E3",
+   "type": "reversed working-capital sign",
+   "cells": [
+    "DCF!D16",
+    "DCF!E16",
+    "DCF!F16",
+    "DCF!G16",
+    "DCF!H16"
+   ],
+   "detected": true,
+   "cellsFlagged": 5,
+   "impact": {
+    "valuePerShare": 663.764869322393,
+    "original": 658.536443021587,
+    "change": 5.22842630080595
+   }
+  },
+  {
+   "id": "E4",
+   "type": "broken reference",
+   "cells": [
+    "DCF!D24"
+   ],
+   "detected": true,
+   "cellsFlagged": 1,
+   "impact": {
+    "valuePerShare": "#NAME?",
+    "original": 658.536443021587,
+    "change": null
+   }
+  }
+ ],
+ "findings": [
+  {
+   "check": "C1 units",
+   "cell": "Historical!G18",
+   "expected": "= Sources!I109 (cash as of 2026-09-27, $ millions): 5,960",
+   "observed": "hardcoded 5,960,000 \u2014 1,000\u00d7 the source figure, i.e. entered in $ thousands",
+   "suggestedCorrection": "Replace with =Sources!$I$109",
+   "severity": "error",
+   "evidence": {
+    "sourceRow": 109,
+    "ratio": 1000.0
+   },
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "Cash at the September 27, 2026 balance sheet was typed as 5,960,000 \u2014 the figure in thousands \u2014 in a model kept in millions, so it is 1,000 times too large. Cash feeds two places: the equity bridge, where it adds about $5.96 trillion, and operating working capital, which subtracts cash, so the base-year working capital collapses and year 1 shows an equally large working-capital release. The two effects mostly offset but not fully, and the value per share jumps from $658.54 to $2,098.62. Linking the cell back to Sources restores $5,960 million.",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E1"
+  },
+  {
+   "check": "C2 share-count period",
+   "cell": "Assumptions!C8",
+   "expected": "= Sources!I121: 231.0M shares, cover page as of 2026-10-19 (latest before the valuation date 2026-12-11)",
+   "observed": "=Sources!$I$122 \u2192 235.4M shares as of 2025-01-23",
+   "suggestedCorrection": "Replace with =Sources!$I$121",
+   "severity": "error",
+   "evidence": {
+    "usedRow": 122,
+    "latestRow": 121
+   },
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "The share count points at the cover page of the 10-K filed in January 2025 (235.4 million shares) instead of the latest 10-Q cover page (231.0 million shares as of October 19, 2026). Lockheed Martin has been buying back stock, so the older count is 4.4 million shares too high and spreads the same equity value over more shares: value per share falls from $658.54 to $646.05 (\u2212$12.49). Use the latest count before the valuation date.",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E2"
+  },
+  {
+   "check": "C3 working-capital sign",
+   "cell": "DCF!D16",
+   "expected": "=D11+D12-D13-D15 (subtract the increase in operating working capital)",
+   "observed": "=D11+D12-D13+D15: adds the increase in OWC (5,954,067.0); UFCF 5,961,693.3 vs -5,946,440.7",
+   "suggestedCorrection": "Replace with =D11+D12-D13-D15",
+   "severity": "error",
+   "evidence": {},
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "Free cash flow adds the increase in operating working capital instead of subtracting it. A growing business ties up more cash in receivables and contract assets, so the increase is a use of cash; reversing the sign treats it as a source. With working capital at only 0.6% of revenue the effect is small here (+$5.23 per share across the five years, $658.54 \u2192 $663.76), but the same mistake in a company with heavy working capital would overstate value materially.",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E3"
+  },
+  {
+   "check": "C3 working-capital sign",
+   "cell": "DCF!E16",
+   "expected": "=E11+E12-E13-E15 (subtract the increase in operating working capital)",
+   "observed": "=E11+E12-E13+E15: adds the increase in OWC (28.4); UFCF 8,065.7 vs 8,008.8",
+   "suggestedCorrection": "Replace with =E11+E12-E13-E15",
+   "severity": "error",
+   "evidence": {},
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "Same reversed working-capital sign as year 1: the year-2 increase in working capital ($28.4 million) is added instead of subtracted, overstating free cash flow by twice that amount ($56.9 million).",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E3"
+  },
+  {
+   "check": "C3 working-capital sign",
+   "cell": "DCF!F16",
+   "expected": "=F11+F12-F13-F15 (subtract the increase in operating working capital)",
+   "observed": "=F11+F12-F13+F15: adds the increase in OWC (30.0); UFCF 8,500.2 vs 8,440.2",
+   "suggestedCorrection": "Replace with =F11+F12-F13-F15",
+   "severity": "error",
+   "evidence": {},
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "Same reversed sign in year 3: free cash flow is overstated by twice the $30.0 million working-capital increase.",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E3"
+  },
+  {
+   "check": "C3 working-capital sign",
+   "cell": "DCF!G16",
+   "expected": "=G11+G12-G13-G15 (subtract the increase in operating working capital)",
+   "observed": "=G11+G12-G13+G15: adds the increase in OWC (31.6); UFCF 8,958.2 vs 8,895.0",
+   "suggestedCorrection": "Replace with =G11+G12-G13-G15",
+   "severity": "error",
+   "evidence": {},
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "Same reversed sign in year 4: free cash flow is overstated by twice the $31.6 million working-capital increase.",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E3"
+  },
+  {
+   "check": "C3 working-capital sign",
+   "cell": "DCF!H16",
+   "expected": "=H11+H12-H13-H15 (subtract the increase in operating working capital)",
+   "observed": "=H11+H12-H13+H15: adds the increase in OWC (33.3); UFCF 9,440.8 vs 9,374.2",
+   "suggestedCorrection": "Replace with =H11+H12-H13-H15",
+   "severity": "error",
+   "evidence": {},
+   "affectedCells": [],
+   "aiExplanation": {
+    "text": "Same reversed sign in year 5. This year also drives the terminal value, so the error is capitalized into perpetuity: twice the $33.3 million increase, grown at 2.5% and discounted at 7.51%.",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E3"
+  },
+  {
+   "check": "C4 broken reference",
+   "cell": "DCF!D24",
+   "expected": "a formula that points at an existing cell",
+   "observed": "=Assumptions!#REF! \u2014 the referenced cell no longer exists",
+   "suggestedCorrection": "Re-link to the intended input (for the bridge cash line: =Assumptions!C32)",
+   "severity": "error",
+   "evidence": {},
+   "affectedCells": [
+    "DCF!D27",
+    "DCF!D29",
+    "DCF!D31",
+    "DCF!D35",
+    "Audit!E25",
+    "Audit!E28"
+   ],
+   "aiExplanation": {
+    "text": "The cash line of the equity bridge points at a cell that no longer exists, so equity value, value per share, the comparison with the price and the web-agreement check all become errors (six dependent cells). The model cannot produce a value at all \u2014 the safest kind of error because it is visible, but it blocks every downstream output. Re-link it to Assumptions!C32 (cash and short-term investments, $5,960 million).",
+    "by": "Claude (AI), written for this finding; numbers come from the deterministic check"
+   },
+   "errorId": "E4"
+  }
+ ],
+ "checks": [
+  "C1 reported figures link to Sources (units and integrity)",
+  "C2 share count from the latest cover page before the valuation date",
+  "C3 UFCF = NOPAT + D&A \u2212 capex \u2212 increase in OWC",
+  "C4 no broken references (root causes only; inherited errors listed as affected)",
+  "C5 value per share agrees with the independent web model"
+ ],
+ "method": "Labeled faulty cells = every cell changed by an injected error. Labeled correct cells = every other formula or input cell on Historical, Assumptions, DCF and Reverse DCF. A cell counts as flagged when the auditor reports it as a root-cause error; cells that only inherit an error (e.g. #REF! downstream) are listed under affectedCells and not counted."
+}

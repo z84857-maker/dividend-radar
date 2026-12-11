@@ -1,0 +1,64 @@
+{
+ "original": "LMT_valuation_model.xlsx",
+ "test": "LMT_valuation_model_TEST_with_errors.xlsx",
+ "errors": [
+  {
+   "id": "E1",
+   "type": "units: thousands vs millions",
+   "cells": [
+    "Historical!G18"
+   ],
+   "description": "Cash at the latest balance sheet typed in as 5,960,000 (the figure in $ thousands) instead of linking to Sources ($ millions)."
+  },
+  {
+   "id": "E2",
+   "type": "share count from the wrong period",
+   "cells": [
+    "Assumptions!C8"
+   ],
+   "description": "Shares outstanding linked to the cover-page count as of 2025-01-23 instead of the latest one before the valuation date."
+  },
+  {
+   "id": "E3",
+   "type": "reversed working-capital sign",
+   "cells": [
+    "DCF!D16",
+    "DCF!E16",
+    "DCF!F16",
+    "DCF!G16",
+    "DCF!H16"
+   ],
+   "description": "Unlevered free cash flow adds the increase in operating working capital instead of subtracting it."
+  },
+  {
+   "id": "E4",
+   "type": "broken reference",
+   "cells": [
+    "DCF!D24"
+   ],
+   "description": "The equity bridge cash line points at a deleted cell (a reference error), as happens when a referenced row is removed."
+  }
+ ],
+ "impacts": {
+  "E1": {
+   "valuePerShare": 2098.62181595214,
+   "original": 658.536443021587,
+   "change": 1440.085372930553
+  },
+  "E2": {
+   "valuePerShare": 646.045447382993,
+   "original": 658.536443021587,
+   "change": -12.490995638594086
+  },
+  "E3": {
+   "valuePerShare": 663.764869322393,
+   "original": 658.536443021587,
+   "change": 5.22842630080595
+  },
+  "E4": {
+   "valuePerShare": "#NAME?",
+   "original": 658.536443021587,
+   "change": null
+  }
+ }
+}
