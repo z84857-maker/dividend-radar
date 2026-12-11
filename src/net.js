@@ -39,7 +39,8 @@ export async function fetchStatus(url, {
   headers = {}, timeoutMs = 15000, retries = 2, as = 'json', cacheKey = url, ttlHours = 12, maxStaleHours = 24,
   validate = null, label = '', throttle = null,
 } = {}) {
-  const cached = cacheKey ? readCache(cacheKey) : null;
+  let cached = cacheKey ? readCache(cacheKey) : null;
+  if (cached && validate && validate(cached.body) !== true) cached = null; // never reuse a cached answer that fails today's checks
   if (cached && ageHours(cached.fetchedAt) < ttlHours) return { status: STATUS.OK, data: cached.body, fetchedAt: cached.fetchedAt, fromCache: true, url };
 
   let lastStatus = STATUS.UNAVAILABLE, lastErr = '', httpStatus = null;

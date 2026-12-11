@@ -74,7 +74,7 @@ function lockEntry(p, stock, bench, asOf) {
 
 function recordDividends(map, divs, from, factor, status) {
   if (status && status !== 'ok' && status !== 'empty') return false;
-  for (const d of divs || []) if (!d.synthetic && d.amount > 0 && d.exDate > from && !map[d.exDate]) map[d.exDate] = { amount: d.amount, factor, kind: d.kind };
+  for (const d of divs || []) if (!d.synthetic && !d.approxDate && d.amount > 0 && d.exDate > from && !map[d.exDate]) map[d.exDate] = { amount: d.amount, factor, kind: d.kind };
   return true;
 }
 const divsBetween = (map, from, to, fNow) => Object.entries(map).filter(([d]) => d > from && d <= to).reduce((a, [, v]) => a + v.amount * (fNow / (v.factor || 1)), 0);

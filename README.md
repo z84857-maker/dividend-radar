@@ -144,7 +144,7 @@ Seeded themes (sources in `config/themes.json`): AI data-center power and coolin
 
 ## Data validation and eligibility
 
-Every input a ranking depends on carries a status, its source, its observation date (last price bar or financial period end) and when it was fetched. Statuses: `ok`, `empty` (the provider answered with no records), `missing`, `stale`, `unavailable`, `invalid`, `rate_limited`. A rate-limited or failed dividend request is never read as "pays no dividend".
+Every input a ranking depends on carries a status, its source, its observation date (last price bar or financial period end) and when it was fetched. Statuses: `ok`, `empty` (the provider answered with no records), `missing`, `stale`, `unavailable`, `invalid`, `rate_limited`. A rate-limited or failed dividend request is never read as "pays no dividend", and neither is a blank provider page (every field N/A), which is treated as invalid. Cached answers are re-checked before reuse. When no provider can answer for a dividend payer, dividends declared per share in the company's own 10-Q/10-K filings are used to verify payment (Q4 = annual − Q1–Q3), but only when the last four quarters are a regular pattern; bunched declarations would distort the yield, so those stocks stay "cannot verify". A stock whose filings show no dividends declared or paid for two years is confirmed as a non-payer. Those rows carry quarter-end dates rather than ex-dividend dates, so the stock page says so and they are never used in the track record. If the FMP earnings calendar is unavailable, SEC 8-K events are still used and the earnings-date points are simply not awarded.
 
 Requests have a 15-second timeout and two retries with backoff (Retry-After is honored). A cached response is reused only within its freshness window and keeps its original timestamp. If a refresh fails for one input, the last good value is kept and shown as *retained* with its original date. If the benchmark or most prices fail, the whole refresh is rejected and the previous rankings stay up, flagged as stale.
 
@@ -154,7 +154,7 @@ Eligibility checks before a stock can be a finalist (thresholds in `config/scori
 |---|---|
 | Short-term | Current stock prices (≤ 2 trading days old), ≥ 90 days of history, current SPY prices, and a current sector-ETF series (no fallback to SPY) |
 | Dividends | Current prices, a verified regular dividend from the provider within 200 days (SEC-derived historical estimates do not count), and payout/coverage financials for a period ending within 200 days |
-| Long-term | Fundamentals and a balance sheet for periods ending within 200 days, and a market cap. Unknown debt is missing, never zero |
+| Long-term | Fundamentals for a period ending within 200 days, a balance sheet within 400 days, and a market cap. Debt is read from whichever standard labels the company uses (total, or noncurrent + current portion + short-term borrowings) on one date; if the latest quarter's debt is only in company-specific labels, the latest balance sheet with debt is used and disclosed. Unknown debt is missing, never zero |
 
 Every ratio uses one period. Trailing-12-month figures are used only when every input's latest period ends on the same date; otherwise the latest common fiscal year is used for all of them, and the page says so. A newer fact (a share count, a price) cannot make old financials count as current.
 
@@ -179,7 +179,7 @@ Live mode (`DATA_MODE=live`) without `SEC_USER_AGENT` is a configuration error s
 
 ## Verification (`npm test`)
 
-30 tests, all with fictional fixtures (no network):
+35 tests, all with fictional fixtures (no network):
 
 1. A falling share price raises dividend yield without changing payout or FCF coverage.
 2. A dividend cut drops the stock from the #1 dividend spot and appears in "What changed?" with its drivers.

@@ -48,7 +48,8 @@ export function checkEligibility(category, s, ctx, cfg) {
     else if (d.status !== 'ok') reasons.push(`dividend data ${d.status.replace('_', ' ')} — cannot verify payments`);
     else {
       const verified = (s.dividends || []).filter((x) => x.kind === 'regular' && !x.synthetic && x.exDate <= asOf).at(-1);
-      if (!verified) reasons.push('no verified regular dividend from the provider (only historical estimates)');
+      if (!verified) reasons.push('no verified regular dividend (only historical estimates)');
+      else if (verified.approxDate) disclosures.push(`Dividend verified from the company's filings (quarter ending ${verified.exDate}); provider ex-dividend dates were unavailable.`);
       else if (daysBetween(verified.exDate, asOf) > E.dividendMaxGapDays) reasons.push(`last verified regular dividend ${verified.exDate} is older than ${E.dividendMaxGapDays} days`);
     }
     checkPeriod('payout/coverage financials', st(s, 'dividendFinancials'), asOf, E.financialsMaxDays, reasons);
@@ -57,6 +58,8 @@ export function checkEligibility(category, s, ctx, cfg) {
   if (category === 'long') {
     checkPeriod('fundamentals', st(s, 'financials'), asOf, E.financialsMaxDays, reasons);
     checkPeriod('balance sheet (debt, cash, equity)', st(s, 'balance'), asOf, E.balanceMaxDays, reasons);
+    const b = st(s, 'balance'), f = st(s, 'financials');
+    if (b?.status === 'ok' && f?.observedAt && b.observedAt && b.observedAt < f.observedAt) disclosures.push(`Debt and cash are from the balance sheet of ${b.observedAt} (the latest date with debt in standard SEC data); income and cash-flow figures are for the period ending ${f.observedAt}.`);
     const mc = st(s, 'marketCap');
     if (!mc || mc.status !== 'ok' || !(s.marketCap > 0)) reasons.push(`market cap ${mc?.status || 'missing'}`);
     checkPrices(s, asOf, E, reasons);

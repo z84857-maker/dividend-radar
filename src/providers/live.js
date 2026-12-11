@@ -30,9 +30,18 @@ export function fmpGet(endpoint, params = {}, ttlHours = 12) {
   const qs = new URLSearchParams({ ...params, apikey: process.env.FMP_API_KEY || '' });
   return fetchStatus(`${FMP}/${endpoint}?${qs}`, { cacheKey: `fmp_${endpoint}_${JSON.stringify(params)}`, ttlHours, maxStaleHours: 30, validate: fmpValidate, label: `FMP ${endpoint}` });
 }
+/** Nasdaq sometimes answers a throttled request with a blank page (every field "N/A", no rows). That is not
+ *  "no dividends": a real non-payer still shows its other quote fields (e.g. P/E). Exported for tests. */
+export function nasdaqBlankDividends(j) {
+  const d = j?.data;
+  if (!d || (d.dividends?.rows || []).length) return false;
+  const vals = (d.dividendHeaderValues || []).map((x) => x.value);
+  return vals.length > 0 && vals.every((v) => v == null || v === 'N/A' || v === '');
+}
+const nasdaqValidate = (j) => (!j?.data ? j?.status?.bCodeMessage?.[0]?.errorMessage || 'no data object' : nasdaqBlankDividends(j) ? 'blank response (every field N/A) — likely throttled' : true);
 const nasdaqGet = (pathq, ttlHours = 10) => fetchStatus(`https://api.nasdaq.com/api/quote/${pathq}`, {
   headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json, text/plain, */*', Origin: 'https://www.nasdaq.com', Referer: 'https://www.nasdaq.com/' },
-  cacheKey: `nasdaq_${pathq}`, ttlHours, maxStaleHours: 30, validate: (j) => (j?.data ? true : j?.status?.bCodeMessage?.[0]?.errorMessage || 'no data object'), label: 'Nasdaq',
+  cacheKey: `nasdaq_${pathq}`, ttlHours, maxStaleHours: 30, validate: nasdaqValidate, label: 'Nasdaq',
 });
 const yahooGet = (sym, asOf) => fetchStatus(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?period1=${Math.floor(new Date(addDays(asOf, -365 * 26)).getTime() / 1000)}&period2=${Math.floor(new Date(addDays(asOf, 1)).getTime() / 1000)}&interval=1d&events=div%2Csplit`, {
   headers: { 'User-Agent': BROWSER_UA }, cacheKey: `yahoo_${sym}_${asOf}`, ttlHours: 12, maxStaleHours: 30, retries: 1, validate: (j) => (j?.chart?.result?.[0] ? true : 'no chart result'), label: 'Yahoo',
@@ -125,13 +134,17 @@ export const TAGS = {
   dividendsPaid: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'DividendsCommonStockCash', 'DividendsCommonStock', 'Dividends'],
   rnd: ['ResearchAndDevelopmentExpense'],
   // balance sheet (instant)
-  debtTotal: ['LongTermDebt'],
-  debtNoncurrent: ['LongTermDebtNoncurrent'],
-  debtCurrent: ['LongTermDebtCurrent', 'DebtCurrent'],
+  // Debt is reported under different labels: a total (long-term incl. current maturities), or noncurrent + current portion,
+  // plus short-term borrowings / commercial paper. Each group takes one tag per period (no double counting).
+  debtTotal: ['LongTermDebt', 'LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities', 'DebtAndCapitalLeaseObligations', 'DebtLongtermAndShorttermCombinedAmount'],
+  debtNoncurrent: ['LongTermDebtNoncurrent', 'LongTermDebtAndCapitalLeaseObligations'],
+  debtCurrent: ['LongTermDebtCurrent', 'LongTermDebtAndCapitalLeaseObligationsCurrent'],
+  debtCurrentAll: ['DebtCurrent'],
+  shortTermDebt: ['ShortTermBorrowings', 'CommercialPaper', 'OtherShortTermBorrowings'],
   cash: ['CashAndCashEquivalentsAtCarryingValue', 'CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents'],
   equity: ['StockholdersEquity', 'StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'],
 };
-const INSTANT = new Set(['debtTotal', 'debtNoncurrent', 'debtCurrent', 'cash', 'equity']);
+const INSTANT = new Set(['debtTotal', 'debtNoncurrent', 'debtCurrent', 'debtCurrentAll', 'shortTermDebt', 'cash', 'equity']);
 
 /** Merge candidate tags by period (highest-priority tag per period, latest filing wins). */
 export function factsFor(cf, key) {
@@ -200,6 +213,42 @@ export function annualDps(cf) {
   return out;
 }
 
+/** Quarterly dividends declared per share from the company's own filings over the last ~15 months: 10-Q three-month
+ *  facts, plus Q4 = 10-K annual − (Q1+Q2+Q3) of the same fiscal year when all three are filed. Exported for tests. */
+export function secQuarterlyDps(cf, asOf) {
+  const units = ['CommonStockDividendsPerShareDeclared', 'CommonStockDividendsPerShareCashPaid'].flatMap((t) => cf?.facts?.['us-gaap']?.[t]?.units?.['USD/shares'] || []);
+  const from = addDays(asOf, -460);
+  const q = new Map();
+  for (const u of units) if (u.start && /10-Q/.test(u.form) && u.end <= asOf && daysBetween(u.start, u.end) >= 80 && daysBetween(u.start, u.end) <= 100 && u.val > 0 && !q.has(u.end)) q.set(u.end, { end: u.end, dps: u.val, basis: `10-Q filed ${u.filed}` });
+  for (const u of units) if (u.start && /10-K/.test(u.form) && u.end >= from && u.end <= asOf && daysBetween(u.start, u.end) >= 350 && daysBetween(u.start, u.end) <= 380 && u.val > 0 && !q.has(u.end)) {
+    const inYear = [...q.values()].filter((x) => x.end > u.start && x.end < u.end);
+    if (inYear.length === 3) { const v = +(u.val - inYear.reduce((a, x) => a + x.dps, 0)).toFixed(6); if (v > 0) q.set(u.end, { end: u.end, dps: v, basis: `10-K filed ${u.filed} (annual − Q1–Q3)` }); }
+  }
+  return [...q.values()].filter((x) => x.end >= from).sort((a, b) => (a.end < b.end ? -1 : 1));
+}
+
+/** True when SEC data shows no dividends per share declared and no dividends paid in cash flow for ~2 years. Exported for tests. */
+export function filingsShowNoDividend(sec, asOf) {
+  const from = addDays(asOf, -730);
+  if ((sec.quarterlyDps || []).length) return false;
+  if ((sec.dpsHistory || []).some((y) => y.end >= from && y.dps > 0)) return false;
+  const paid = sec.fields?.dividendsPaid;
+  if (paid?.status === STATUS.OK && Object.entries(paid.byEnd || {}).some(([end, v]) => end >= from && v > 0)) return false;
+  return sec.fields?.revenue?.status === STATUS.OK; // only conclude when the filings themselves were readable
+}
+
+/** Filing dividends are a usable fallback only when the last four quarters are a regular pattern: four declarations
+ *  in the last year, no quarter more than 1.5× another, latest within 200 days. Otherwise (e.g. two declarations booked
+ *  in one quarter and none in the next) the yield would be wrong, so the stock stays "cannot verify". Exported for tests. */
+export function filingDividendsUsable(quarters, asOf) {
+  const last4 = quarters.filter((x) => x.end > addDays(asOf, -380)).slice(-4);
+  if (last4.length < 4) return { ok: false, reason: `only ${last4.length} quarterly declaration(s) in the last year — irregular timing` };
+  const v = last4.map((x) => x.dps);
+  if (Math.max(...v) / Math.min(...v) > 1.5) return { ok: false, reason: 'quarterly amounts are irregular (declarations bunched into some quarters)' };
+  if (daysBetween(last4.at(-1).end, asOf) > 200) return { ok: false, reason: `latest filed quarter ${last4.at(-1).end} is too old` };
+  return { ok: true, rows: quarters };
+}
+
 /** Merge verified recent provider payments with SEC history (marked synthetic; never counts as verification). */
 export function mergeDividendHistory(recent, dpsHistory) {
   const regs = recent.filter((d) => d.kind === 'regular');
@@ -244,7 +293,7 @@ export async function secFinancials(ticker) {
     for (const [y, v] of Object.entries(a.annual)) (annualMap[y] ||= { fy: Number(y) })[key] = v;
   }
   const annual = Object.values(annualMap).sort((x, y) => x.fy - y.fy).slice(-6);
-  for (const a of annual) a.totalDebt = a.debtTotal ?? (a.debtNoncurrent != null ? a.debtNoncurrent + (a.debtCurrent ?? 0) : null); // unknown stays null
+  for (const a of annual) a.totalDebt = debtFrom((k) => a[k]).total; // unknown stays null
   const sh = (cf?.facts?.dei?.EntityCommonStockSharesOutstanding?.units?.shares || []).slice().sort((a, b) => (a.end < b.end ? -1 : 1));
   const lastEnd = sh.at(-1)?.end;
   let shares = lastEnd ? { value: [...new Set(sh.filter((x) => x.end === lastEnd).map((x) => x.val))].reduce((a, b) => a + b, 0), asOf: lastEnd, basis: 'cover-page shares outstanding' } : null;
@@ -252,7 +301,7 @@ export async function secFinancials(ticker) {
     const w = (cf?.facts?.['us-gaap']?.WeightedAverageNumberOfDilutedSharesOutstanding?.units?.shares || []).slice().sort((a, b) => (a.end < b.end ? -1 : 1)).at(-1);
     if (w) shares = { value: w.val, asOf: w.end, basis: 'weighted diluted shares (fallback: cover-page count older than 200 days or missing)' };
   }
-  return { status: STATUS.OK, cik: c.cik, fetchedAt: r.fetchedAt, cacheNote: r.cacheNote || null, name: cf.entityName, fields, annual, tagsUsed, shares, dpsHistory: annualDps(cf),
+  return { status: STATUS.OK, cik: c.cik, fetchedAt: r.fetchedAt, cacheNote: r.cacheNote || null, name: cf.entityName, fields, annual, tagsUsed, shares, dpsHistory: annualDps(cf), quarterlyDps: secQuarterlyDps(cf, new Date().toISOString().slice(0, 10)),
     source: { label: 'SEC EDGAR XBRL company facts', url: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K`, fetchedAt: r.fetchedAt } };
 }
 
@@ -277,18 +326,36 @@ export function alignPeriods(fields, keys) {
 }
 
 /** Latest balance sheet where debt, cash and equity share a date. Unknown debt is missing, never zero. Exported for tests. */
-export function alignBalance(fields) {
-  const debtDates = new Set([...Object.keys(fields.debtTotal?.byEnd || {}), ...Object.keys(fields.debtNoncurrent?.byEnd || {})]);
-  const cashD = Object.keys(fields.cash?.byEnd || {}), eqD = Object.keys(fields.equity?.byEnd || {});
-  const common = [...debtDates].filter((d) => cashD.includes(d) && eqD.includes(d)).sort();
-  const d = common.at(-1);
-  if (!d) {
-    const miss = [!debtDates.size && 'debt', !cashD.length && 'cash', !eqD.length && 'equity'].filter(Boolean);
-    return { status: STATUS.MISSING, reason: miss.length ? `not reported: ${miss.join(', ')}` : 'debt, cash and equity are not reported for a common date' };
+/** Total debt on one balance-sheet date from whichever labels the company used. Exported for tests. */
+export function debtFrom(get) {
+  const st = get('shortTermDebt'), dc = get('debtCurrentAll');
+  if (get('debtTotal') != null) {
+    const parts = ['long-term debt incl. current maturities', st != null && 'short-term borrowings'].filter(Boolean);
+    return { total: get('debtTotal') + (st ?? 0), basis: parts.join(' + '), shortTermReported: st != null };
   }
-  const dt = fields.debtTotal?.byEnd?.[d];
-  const totalDebt = dt != null ? dt : (fields.debtNoncurrent?.byEnd?.[d] ?? 0) + (fields.debtCurrent?.byEnd?.[d] ?? 0);
-  return { status: STATUS.OK, asOf: d, totalDebt, cash: fields.cash.byEnd[d], equity: fields.equity.byEnd[d], basis: dt != null ? 'LongTermDebt (total)' : 'LongTermDebtNoncurrent + current portion' };
+  if (get('debtNoncurrent') != null) {
+    if (dc != null) return { total: get('debtNoncurrent') + dc, basis: 'noncurrent debt + all current debt', shortTermReported: true };
+    const cur = get('debtCurrent');
+    const parts = ['noncurrent debt', cur != null && 'current maturities', st != null && 'short-term borrowings'].filter(Boolean);
+    return { total: get('debtNoncurrent') + (cur ?? 0) + (st ?? 0), basis: parts.join(' + '), shortTermReported: st != null };
+  }
+  return { total: null, basis: null };
+}
+
+/** Latest balance-sheet date with debt, cash and equity all reported for that same date (no mixing dates). */
+export function alignBalance(fields) {
+  const at = (k, d) => fields[k]?.byEnd?.[d];
+  const cashD = new Set(Object.keys(fields.cash?.byEnd || {})), eqD = Object.keys(fields.equity?.byEnd || {});
+  const dates = eqD.filter((d) => cashD.has(d)).sort().reverse();
+  for (const d of dates) {
+    const debt = debtFrom((k) => at(k, d));
+    if (debt.total == null) continue;
+    const latest = dates[0];
+    const note = d < latest ? `Debt is not in the standard SEC data for ${latest}; using the balance sheet of ${d}` : null;
+    return { status: STATUS.OK, asOf: d, totalDebt: debt.total, cash: at('cash', d), equity: at('equity', d), basis: debt.basis, note };
+  }
+  const miss = [!cashD.size && 'cash', !eqD.length && 'equity', 'debt'].filter(Boolean);
+  return { status: STATUS.MISSING, reason: `not reported for a common date: ${miss.join(', ')}` };
 }
 
 /** Count 10-K filings mentioning a phrase per year, normalized by total 10-K volume (via a phrase present in every 10-K). */
@@ -320,11 +387,25 @@ export async function filingMentions(keywords, asOf) {
 export async function liveSnapshot(entry, asOf) {
   const t = entry.ticker;
   const [sec, px, dv] = await Promise.all([secFinancials(t), priceHistory(t, asOf), dividendHistory(t)]);
+  let secDividendRows = null;
   const cat = await liveCatalysts(t, asOf, { cik: sec.cik, revenueTTM: sec.fields?.revenue?.ttm ?? null }).catch((e) => ({ status: STATUS.UNAVAILABLE, events: [], earnings: null, error: e.message }));
   const hist = px.history, last = hist.at(-1);
   const inputs = {};
   inputs.prices = input(px.status, { source: px.source, observedAt: last?.d || null, fetchedAt: px.fetchedAt, note: px.note });
   inputs.dividends = input(dv.status, { source: dv.source, observedAt: dv.dividends.filter((d) => d.kind === 'regular').at(-1)?.exDate || null, fetchedAt: dv.fetchedAt, note: dv.note });
+  // providers could not answer: fall back to dividends declared per share in the company's own 10-Q/10-K filings
+  const qs = filingDividendsUsable(sec.quarterlyDps || [], asOf);
+  if (dv.status !== STATUS.OK && dv.status !== STATUS.EMPTY && sec.status === STATUS.OK && !qs.ok && sec.quarterlyDps?.length) inputs.dividends.note = `${inputs.dividends.note || ''} · Company filings not usable as a fallback: ${qs.reason}`;
+  // providers could not answer and the company's own filings show no dividends declared or paid for two years: a non-payer
+  if (dv.status !== STATUS.OK && dv.status !== STATUS.EMPTY && sec.status === STATUS.OK && filingsShowNoDividend(sec, asOf)) {
+    inputs.dividends = input(STATUS.EMPTY, { source: 'SEC 10-Q/10-K', observedAt: null, fetchedAt: sec.fetchedAt, basis: 'filings',
+      note: `Providers could not answer (${dv.note}). The company's filings report no dividends declared or paid in the last two years.` });
+  }
+  if (dv.status !== STATUS.OK && dv.status !== STATUS.EMPTY && sec.status === STATUS.OK && qs.ok) {
+    secDividendRows = qs.rows.map((x) => ({ exDate: x.end, amount: x.dps, kind: 'regular', label: `Declared per share, quarter ending ${x.end} (${x.basis})`, approxDate: true, source: 'sec' }));
+    inputs.dividends = input(STATUS.OK, { source: 'SEC 10-Q/10-K (dividends declared per share)', observedAt: qs.rows.at(-1).end, fetchedAt: sec.fetchedAt, basis: 'filings',
+      note: `Providers could not answer (${dv.note}). Using dividends declared per share from the company's filings; dates are quarter ends, not ex-dividend dates, so these are not used in the track record.` });
+  }
   let financials = null, balance = null, marketCap = null;
   if (sec.status === STATUS.OK) {
     const core = alignPeriods(sec.fields, ['revenue', 'operatingIncome', 'netIncome', 'ocf', 'capex']);
@@ -341,7 +422,7 @@ export async function liveSnapshot(entry, asOf) {
     if (financials.ttm && divSet.status === STATUS.OK && divSet.end === core.end) financials.ttm.dividendsPaid = divSet.values.dividendsPaid;
     inputs.financials = input(core.status, { source: 'SEC EDGAR XBRL', observedAt: core.end || null, fetchedAt: sec.fetchedAt, note: [core.note || core.reason, sec.cacheNote].filter(Boolean).join(' ') || null, basis: core.basis });
     inputs.dividendFinancials = input(divSet.status, { source: 'SEC EDGAR XBRL', observedAt: divSet.end || null, fetchedAt: sec.fetchedAt, note: divSet.note || divSet.reason || null, basis: divSet.basis });
-    inputs.balance = input(bal.status, { source: 'SEC EDGAR XBRL', observedAt: bal.asOf || null, fetchedAt: sec.fetchedAt, note: bal.reason || bal.basis || null });
+    inputs.balance = input(bal.status, { source: 'SEC EDGAR XBRL', observedAt: bal.asOf || null, fetchedAt: sec.fetchedAt, note: bal.reason || [bal.note, bal.basis && `Debt = ${bal.basis}`].filter(Boolean).join('. ') || null });
     if (bal.status === STATUS.OK) balance = { totalDebt: bal.totalDebt, cash: bal.cash, equity: bal.equity, asOf: bal.asOf };
     if (last?.c && sec.shares?.value) marketCap = last.c * sec.shares.value;
     inputs.marketCap = input(marketCap ? STATUS.OK : STATUS.MISSING, { source: 'price × SEC shares', observedAt: sec.shares?.asOf || null, fetchedAt: sec.fetchedAt, note: sec.shares ? `${sec.shares.basis}, ${sec.shares.asOf}` : 'shares outstanding not reported' });
@@ -360,7 +441,7 @@ export async function liveSnapshot(entry, asOf) {
     demo: false, asOf, fetchedAt: new Date().toISOString(), inputs,
     price: { last: last?.c ?? null, date: last?.d ?? null, history: hist },
     marketCap, balance, financials,
-    dividends: mergeDividendHistory(dv.dividends, sec.dpsHistory),
+    dividends: secDividendRows ? mergeDividendHistory(secDividendRows, sec.dpsHistory) : mergeDividendHistory(dv.dividends, sec.dpsHistory),
     earnings: cat.earnings || null, events: cat.events || [], news: [], sources,
     dataErrors: Object.entries(inputs).filter(([, v]) => v.status !== STATUS.OK && v.status !== STATUS.EMPTY).map(([k, v]) => `${k}: ${v.status}${v.note ? ` — ${v.note}` : ''}`),
   };

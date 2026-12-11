@@ -290,7 +290,7 @@
     "benchmarkMaxTradingDays": 2,
     "sectorEtfMaxTradingDays": 2,
     "financialsMaxDays": 200,
-    "balanceMaxDays": 200,
+    "balanceMaxDays": 400,
     "dividendMaxGapDays": 200,
     "minHistoryDays": 90
   }

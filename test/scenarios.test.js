@@ -496,3 +496,72 @@ test('V14. demo and live data are isolated on disk', async () => {
     assert.ok(fs.existsSync(path.join(dir, 'demo', 'state.json')) && fs.existsSync(path.join(dir, 'settings.json')));
   } finally { if (saved.d) process.env.DATA_DIR = saved.d; else delete process.env.DATA_DIR; if (saved.m) process.env.DATA_MODE = saved.m; else delete process.env.DATA_MODE; }
 });
+
+test('V15. debt is read from whichever labels a company uses, on one balance-sheet date', async () => {
+  const { alignBalance, debtFrom } = await import('../src/providers/live.js');
+  const by = (o) => ({ status: 'ok', byEnd: o });
+  // Home Depot style: noncurrent + current maturities + commercial paper on the latest quarter; a total only at fiscal year end
+  const hd = alignBalance({
+    debtTotal: by({ '2026-02-01': 50 }), debtNoncurrent: by({ '2026-02-01': 48, '2026-11-01': 45 }), debtCurrent: by({ '2026-02-01': 2, '2026-11-01': 3 }),
+    shortTermDebt: by({ '2026-11-01': 1 }), cash: by({ '2026-02-01': 2, '2026-11-01': 4 }), equity: by({ '2026-02-01': 6, '2026-11-01': 9 }),
+  });
+  assert.equal(hd.asOf, '2026-11-01');
+  assert.equal(hd.totalDebt, 49);
+  assert.equal(hd.cash, 4);
+  // Caterpillar style: quarterly debt only in company-specific labels -> latest date where all three exist, disclosed
+  const cat = alignBalance({ debtNoncurrent: by({ '2025-12-31': 30 }), shortTermDebt: by({ '2025-12-31': 5 }), cash: by({ '2025-12-31': 7, '2026-09-30': 8 }), equity: by({ '2025-12-31': 20, '2026-09-30': 22 }) });
+  assert.equal(cat.asOf, '2025-12-31');
+  assert.equal(cat.totalDebt, 35);
+  assert.match(cat.note, /using the balance sheet of 2025-12-31/);
+  // no debt reported at all -> missing, never zero
+  assert.equal(alignBalance({ cash: by({ '2026-09-30': 1 }), equity: by({ '2026-09-30': 2 }) }).status, 'missing');
+  assert.equal(debtFrom(() => undefined).total, null);
+});
+
+test('V16. a blank Nasdaq dividend page (every field N/A) is invalid, not "no dividend"; a real non-payer page is empty', async () => {
+  const { dividendHistory, nasdaqBlankDividends } = await import('../src/providers/live.js');
+  const blank = { data: { dividendHeaderValues: [{ label: 'Ex-Dividend Date', value: 'N/A' }, { label: 'P/E Ratio', value: 'N/A' }], dividends: { rows: null } } };
+  const nonPayer = { data: { dividendHeaderValues: [{ label: 'Ex-Dividend Date', value: 'N/A' }, { label: 'P/E Ratio', value: '48.20' }], dividends: { rows: null } } };
+  assert.equal(nasdaqBlankDividends(blank), true);
+  assert.equal(nasdaqBlankDividends(nonPayer), false);
+  const a = await withFetch(() => resp(200, blank), () => dividendHistory('TSTB'));
+  assert.equal(a.status, 'invalid');
+  const b = await withFetch(() => resp(200, nonPayer), () => dividendHistory('TSTN'));
+  assert.equal(b.status, 'empty');
+});
+
+test('V17. when dividend providers fail, dividends declared in the company\'s filings verify payment, with Q4 derived from the 10-K', async () => {
+  const { secQuarterlyDps } = await import('../src/providers/live.js');
+  const f = (start, end, val, form) => ({ start, end, val, form, filed: addDays(end, 30) });
+  const cf = { facts: { 'us-gaap': { CommonStockDividendsPerShareDeclared: { units: { 'USD/shares': [
+    f('2025-01-01', '2025-03-31', 0.5, '10-Q'), f('2025-04-01', '2025-06-30', 0.5, '10-Q'), f('2025-07-01', '2025-09-30', 0.5, '10-Q'),
+    f('2025-01-01', '2025-12-31', 2.05, '10-K'), f('2026-01-01', '2026-03-31', 0.53, '10-Q'), f('2026-04-01', '2026-06-30', 0.53, '10-Q'), f('2026-07-01', '2026-09-30', 0.53, '10-Q'),
+  ] } } } } };
+  const q = secQuarterlyDps(cf, AS_OF);
+  assert.deepEqual(q.map((x) => [x.end, x.dps]), [['2025-09-30', 0.5], ['2025-12-31', 0.55], ['2026-03-31', 0.53], ['2026-06-30', 0.53], ['2026-09-30', 0.53]]);
+  // such rows verify the dividend for eligibility but never enter the track record
+  const s = snap('TSTD', { dividends: q.map((x) => ({ exDate: x.end, amount: x.dps, kind: 'regular', approxDate: true })), dividendsPaid: 0.5e9 });
+  const r = computeRankings({ TSTD: s }, market(), scoring, AS_OF, wl('TSTD'));
+  assert.ok(!r.dividend.table[0].excluded);
+  assert.ok(r.details.TSTD.dividend.flags.some((x) => /verified from the company's filings/.test(x.text)));
+  const pk = updatePick(newPick('dividend', 'TSTD', '2026-11-02'), { history: history({ days: 60 }), dividends: [{ exDate: '2026-11-20', amount: 0.53, kind: 'regular', approxDate: true }], dividendStatus: 'ok' }, { history: history({ days: 60, start: 500 }), dividends: [], dividendStatus: 'ok' }, AS_OF);
+  assert.equal(Object.keys(pk.dividends).length, 0);
+});
+
+test('V18. filing dividends with bunched declarations (two in one quarter, none in the next) are not used', async () => {
+  const { filingDividendsUsable } = await import('../src/providers/live.js');
+  const reg = [['2025-12-31', 0.51], ['2026-03-31', 0.53], ['2026-06-30', 0.53], ['2026-09-30', 0.53]].map(([end, dps]) => ({ end, dps }));
+  assert.equal(filingDividendsUsable(reg, AS_OF).ok, true);
+  const bunched = [['2025-12-31', 1.41], ['2026-03-31', 1.41], ['2026-06-30', 3.14]].map(([end, dps]) => ({ end, dps }));
+  assert.equal(filingDividendsUsable(bunched, AS_OF).ok, false);
+  assert.match(filingDividendsUsable([...bunched, { end: '2026-09-30', dps: 0.0001 }], AS_OF).reason, /irregular/);
+});
+
+test('V19. a non-payer is confirmed from filings when providers are blank, but never when filings show dividends', async () => {
+  const { filingsShowNoDividend } = await import('../src/providers/live.js');
+  const ok = { status: 'ok', byEnd: { '2026-09-30': 100 } };
+  assert.equal(filingsShowNoDividend({ quarterlyDps: [], dpsHistory: [], fields: { revenue: ok, dividendsPaid: { status: 'missing' } } }, AS_OF), true);
+  assert.equal(filingsShowNoDividend({ quarterlyDps: [], dpsHistory: [], fields: { revenue: ok, dividendsPaid: { status: 'ok', byEnd: { '2026-06-30': 5e8 } } } }, AS_OF), false);
+  assert.equal(filingsShowNoDividend({ quarterlyDps: [{ end: '2026-09-30', dps: 0.5 }], dpsHistory: [], fields: { revenue: ok } }, AS_OF), false);
+  assert.equal(filingsShowNoDividend({ quarterlyDps: [], dpsHistory: [], fields: { revenue: { status: 'missing' } } }, AS_OF), false);
+});

@@ -73,7 +73,7 @@ export async function liveCatalysts(ticker, asOf, { cik, revenueTTM } = {}) {
     } else { status = sub.status; error = sub.error; }
   }
   // provider earnings calendar: always 'estimated' unless a company filing states the same date
-  let last = null, providerNext = null;
+  let last = null, providerNext = null, providerError = null;
   if (process.env.FMP_API_KEY) {
     const e = await fmp('earnings', { symbol: ticker });
     if (e.status === STATUS.OK && Array.isArray(e.data)) {
@@ -86,7 +86,7 @@ export async function liveCatalysts(ticker, asOf, { cik, revenueTTM } = {}) {
         events.push({ id: `${ticker}-fmp-${next.date}`, type: 'earnings', title: `Earnings report expected ${next.date}`, publishedAt: e.fetchedAt.slice(0, 10) <= asOf ? e.fetchedAt.slice(0, 10) : asOf, eventDate: next.date, url: `https://financialmodelingprep.com/financial-summary/${ticker}`, sources: [{ label: 'FMP earnings calendar (provider estimate)', url: `https://financialmodelingprep.com/financial-summary/${ticker}` }], verification: 'estimated', direction: null, material: true });
       }
       sources.push({ label: 'FMP earnings calendar & EPS estimates', url: `https://financialmodelingprep.com/financial-summary/${ticker}`, fetchedAt: e.fetchedAt });
-    } else if (e.status !== STATUS.OK && status === STATUS.OK) { status = e.status; error = e.error; }
+    } else if (e.status !== STATUS.OK) providerError = `FMP earnings calendar ${e.status.replace('_', ' ')} — earnings dates and EPS surprise unavailable; SEC filings still used`;
   }
   if (!last && lastEarningsFiling) last = { date: lastEarningsFiling, surprisePct: null, source: 'SEC 8-K Item 2.02', note: 'No consensus estimate available — surprise unknown' };
   const merged = dedupeEvents(events);
@@ -95,5 +95,5 @@ export async function liveCatalysts(ticker, asOf, { cik, revenueTTM } = {}) {
     last,
     next: nextEv ? { date: nextEv.eventDate, status: nextEv.verification === 'confirmed' ? 'confirmed' : 'estimated', confirmed: nextEv.verification === 'confirmed', source: nextEv.sources?.[0]?.label } : null,
   };
-  return { status, error, fetchedAt: fetchedAt || iso(Date.now()), events: merged, earnings, sources, providerNext };
+  return { status, error: error || providerError, providerError, fetchedAt: fetchedAt || iso(Date.now()), events: merged, earnings, sources, providerNext };
 }
