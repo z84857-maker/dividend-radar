@@ -91,3 +91,13 @@ test('walk-away price: half the synergies lowers the ceiling; integration costs 
   assert.ok(Math.abs(full.pvSynergies - pvRamp(30e6 * 0.85, [0.25, 0.75, 1], 0.075, 0.025)) < 1e-6);
   assert.ok(Math.abs(full.ceilingEquity - (5400e6 + (full.pvSynergies - full.pvIntegration) * 0.5)) < 1e-3);
 });
+
+import { needsReload, themeCompanyEntries } from '../src/pipeline.js';
+test('theme companies are reloaded when a stored snapshot has no financials or is from another session', () => {
+  assert.equal(needsReload(undefined, '2026-12-11'), true);
+  assert.equal(needsReload({ asOf: '2026-12-11', financials: null, dataErrors: ['FMP 402'] }, '2026-12-11'), true);
+  assert.equal(needsReload({ asOf: '2026-12-10', financials: { annual: [] } }, '2026-12-11'), true);
+  assert.equal(needsReload({ asOf: '2026-12-11', financials: { annual: [] } }, '2026-12-11'), false);
+  const e = themeCompanyEntries({ themes: { themes: [{ name: 'A', companies: [{ ticker: 'VRT', name: 'Vertiv' }] }], candidates: [{ name: 'B', companies: [{ ticker: 'VRT' }, { ticker: 'X' }] }] } });
+  assert.deepEqual(e.map((x) => x.ticker), ['VRT', 'X']);
+});

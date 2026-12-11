@@ -69,9 +69,9 @@
           "milestone": "Quarterly organic orders and backlog in the next earnings release",
           "executionRisk": "Scaling manufacturing fast enough to deliver its backlog without margin slippage",
           "exposure": {
-            "pct": null,
-            "basis": null,
-            "source": null
+            "pct": 0.75,
+            "basis": "data-center customers, FY2023 revenue as reported in the company fact sheet (rounded to the nearest 5%); communication networks 15%, commercial & industrial 10%",
+            "source": "https://vertiv.com/4a0836/globalassets/documents/vertiv-fact_sheet_103563.pdf"
           }
         },
         {
@@ -81,9 +81,9 @@
           "milestone": "Data-center orders growth in the Electrical Americas segment",
           "executionRisk": "Data centers are one of several end markets, so theme growth may be diluted",
           "exposure": {
-            "pct": null,
-            "basis": null,
-            "source": null
+            "pct": 0.484,
+            "basis": "upper bound: Electrical Americas segment, FY2025 ($13.3B), the segment that reports data-center sales; data centers alone are not reported as a share of revenue",
+            "source": "https://www.manufacturingdive.com/news/eaton-ai-data-center-focused-segment-angie-mcmillin-liquid-cooling-boyd/815896"
           }
         },
         {
@@ -93,9 +93,9 @@
           "milestone": "Backlog mix by end market in the next 10-Q",
           "executionRisk": "Customer concentration and project timing make results lumpy",
           "exposure": {
-            "pct": null,
-            "basis": null,
-            "source": null
+            "pct": 0.161,
+            "basis": "upper bound: Commercial & Other Industrial market, which includes data centers, $178.2M of $1,104M fiscal 2025 revenue (10-K); data centers are not reported separately",
+            "source": "https://www.sec.gov/Archives/edgar/data/80420/000008042025000152/powl-20250930.htm"
           }
         }
       ]
@@ -168,9 +168,9 @@
           "milestone": "Contracted backlog and gross margin in the next quarterly report",
           "executionRisk": "Thin integrator margins; tariffs on imported cells",
           "exposure": {
-            "pct": null,
-            "basis": null,
-            "source": null
+            "pct": 1.0,
+            "basis": "all revenue comes from energy storage products, services and software (fiscal 2025 10-K)",
+            "source": "https://www.sec.gov/Archives/edgar/data/1868941/000186894125000081/flnc-20250930.htm"
           }
         },
         {
@@ -180,9 +180,9 @@
           "milestone": "Manufacturing line output and cost per kWh",
           "executionRisk": "Converting orders to revenue before cash runs out; dilution risk",
           "exposure": {
-            "pct": null,
-            "basis": null,
-            "source": null
+            "pct": 1.0,
+            "basis": "one reportable segment: zinc battery energy storage systems and related services (2025 10-K)",
+            "source": "https://investors.eose.com/static-files/484f383c-8f90-4b56-9af6-6461c5a731fb"
           }
         }
       ]

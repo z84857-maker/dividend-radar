@@ -1,6 +1,6 @@
 # Refreshes live data every weekday after the U.S. close and republishes the read-only website (gh-pages branch).
 # Needs two repository secrets: SEC_USER_AGENT ("Your Name your@email.com", required by SEC EDGAR)
-# and FMP_API_KEY (optional; without it prices come from Nasdaq.com and Yahoo).
+# FMP_API_KEY (optional; without it prices come from Nasdaq.com and Yahoo) and ANTHROPIC_API_KEY (optional; AI summaries).
 # If anything fails, the previous website stays up unchanged.
 name: Update website
 on:
@@ -22,6 +22,7 @@ jobs:
       PORT: '3000'
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - name: Check settings

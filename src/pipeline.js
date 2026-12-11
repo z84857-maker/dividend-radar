@@ -189,6 +189,14 @@ async function getSeries(t, asOf, state, opts) {
   if (mode() !== 'live') return { status: 'ok', dividendStatus: 'ok', ...demoSeries(t, asOf, state.demo) };
   try { return await liveSeries(t, asOf, opts); } catch (e) { return { status: 'unavailable', history: [], dividends: [], dividendStatus: 'unavailable', note: e.message }; }
 }
+/** A stored snapshot must be reloaded when it has no financial statements (e.g. an earlier fetch failed) or is from an earlier session. */
+export const needsReload = (snap, asOf) => !snap || !snap.financials || snap.asOf !== asOf;
+/** Companies named in seeded themes and candidate themes, as snapshot entries (not part of the ranking universe). */
+export function themeCompanyEntries(cfg) {
+  const out = new Map();
+  for (const t of [...(cfg.themes?.themes || []), ...(cfg.themes?.candidates || [])]) for (const c of (t.companies || []).slice(0, 4)) if (!out.has(c.ticker)) out.set(c.ticker, { ticker: c.ticker, name: c.name, sector: 'Discovery', industry: t.name, type: 'operating', peers: [] });
+  return [...out.values()];
+}
 const slim = (s) => ({ ...s, price: s.price ? { ...s.price, history: (s.price.history || []).slice(-520) } : s.price });
 
 /** Keep the previous snapshot's data (with its original date) for inputs that failed this time. */
@@ -296,6 +304,8 @@ export async function refreshDaily({ reason = 'scheduled', log = console.log } =
 
   const slimSnaps = Object.fromEntries(Object.entries(snaps).map(([k, v]) => [k, slim(v)]));
   for (const [k, v] of Object.entries(prevSnaps)) if (!k.startsWith('__') && !slimSnaps[k]) slimSnaps[k] = v; // keep discovery-universe snapshots
+  // theme companies are not ranked, but their stock pages need current prices and financials: reload them every day
+  for (const e of themeCompanyEntries(cfg)) if (!snaps[e.ticker]) slimSnaps[e.ticker] = slim(retainOnFailure(await getSnapshot(e, asOf, state), prevSnaps[e.ticker]));
   slimSnaps.__market = { benchmark: { ...benchmark, history: benchmark.history.slice(-300) }, sectors: Object.fromEntries(Object.entries(sectors).map(([k, v]) => [k, { ...v, history: v.history.slice(-300) }])), sectorEtf: cfg.watchlist.sectorEtfs, spy: benchmark.history.slice(-300) };
   slimSnaps.__details = details;
   saveSnapshots(slimSnaps);
@@ -343,7 +353,7 @@ export async function refreshThemes({ reason = 'scheduled', log = console.log } 
     const r = scoreTheme({ ...t, filingMentions: await attention(t) }, scoring.themes, asOf);
     r.companies = [];
     for (const c of t.companies.slice(0, 4)) {
-      if (!snaps[c.ticker]) snaps[c.ticker] = await getSnapshot({ ticker: c.ticker, name: c.name, sector: 'Discovery', industry: t.name, type: 'operating' }, asOf, state);
+      if (needsReload(snaps[c.ticker], asOf)) snaps[c.ticker] = retainOnFailure(await getSnapshot({ ticker: c.ticker, name: c.name, sector: 'Discovery', industry: t.name, type: 'operating' }, asOf, state), snaps[c.ticker]);
       r.companies.push(assessThemeCompany(c, snaps[c.ticker]));
     }
     r.releases = companyReleaseObservations(t.keywords, snaps);
@@ -357,7 +367,11 @@ export async function refreshThemes({ reason = 'scheduled', log = console.log } 
       status: r.qualifies ? 'promoted' : g != null && g >= scoring.themes.candidateMinShareGrowth ? 'rising attention — needs sourced evidence' : 'watching', reason: r.reason };
     queue.push(obs);
     if (r.qualifies) { // promoted: passes exactly the same checks as seeded themes
-      r.companies = (c.companies || []).slice(0, 4).map((x) => assessThemeCompany(x, snaps[x.ticker]));
+      r.companies = [];
+      for (const x of (c.companies || []).slice(0, 4)) {
+        if (needsReload(snaps[x.ticker], asOf)) snaps[x.ticker] = retainOnFailure(await getSnapshot({ ticker: x.ticker, name: x.name, sector: 'Discovery', industry: c.name, type: 'operating' }, asOf, state), snaps[x.ticker]);
+        r.companies.push(assessThemeCompany(x, snaps[x.ticker]));
+      }
       r.promoted = true; r.releases = obs.releases;
       results.push(r);
     }
