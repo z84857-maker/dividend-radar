@@ -130,7 +130,7 @@ export const TAGS = {
   operatingIncome: ['OperatingIncomeLoss', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest', 'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'],
   netIncome: ['NetIncomeLoss', 'ProfitLoss'],
   ocf: ['NetCashProvidedByUsedInOperatingActivities', 'NetCashProvidedByUsedInOperatingActivitiesContinuingOperations'],
-  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets'],
+  capex: ['PaymentsToAcquirePropertyPlantAndEquipment', 'PaymentsToAcquireProductiveAssets', 'PaymentsToAcquireOtherPropertyPlantAndEquipment', 'PaymentsForCapitalImprovements'],
   dividendsPaid: ['PaymentsOfDividendsCommonStock', 'PaymentsOfDividends', 'DividendsCommonStockCash', 'DividendsCommonStock', 'Dividends'],
   rnd: ['ResearchAndDevelopmentExpense'],
   // balance sheet (instant)
@@ -277,12 +277,36 @@ export function mergeDividendHistory(recent, dpsHistory) {
 }
 
 /** SEC financials with each field's own period. Never fills unknown values with 0. */
+/** Companies that moved to a new SEC registrant (holding-company reorganization): ticker → previous CIK, whose filings
+ *  hold the earlier fiscal years. ExxonMobil began filing as ExxonMobil Holdings Corporation in 2026. */
+export const PREDECESSOR_CIK = { XOM: '0000034088' };
+/** Add the previous registrant's us-gaap facts for periods the new registrant has not reported. Exported for tests. */
+export function mergeCompanyFacts(cur, old) {
+  const out = { ...cur, facts: { ...cur.facts, 'us-gaap': { ...(cur.facts?.['us-gaap'] || {}) } } };
+  for (const [tag, v] of Object.entries(old?.facts?.['us-gaap'] || {})) {
+    const mine = out.facts['us-gaap'][tag];
+    if (!mine) { out.facts['us-gaap'][tag] = v; continue; }
+    const units = { ...mine.units };
+    for (const [u, arr] of Object.entries(v.units || {})) {
+      const have = new Set((units[u] || []).map((x) => `${x.start || ''}|${x.end}`));
+      units[u] = [...(units[u] || []), ...arr.filter((x) => !have.has(`${x.start || ''}|${x.end}`))];
+    }
+    out.facts['us-gaap'][tag] = { ...mine, units };
+  }
+  return out;
+}
+
 export async function secFinancials(ticker) {
   const c = await cikFor(ticker);
   if (c.status !== STATUS.OK) return { status: c.status, error: c.error };
   const r = await secGet(`${SEC_DATA}/api/xbrl/companyfacts/CIK${c.cik}.json`, 20);
   if (r.status !== STATUS.OK) return { status: r.status, error: r.error, cik: c.cik };
-  const cf = r.data;
+  let cf = r.data, predecessor = null;
+  const pc = PREDECESSOR_CIK[ticker.toUpperCase()];
+  if (pc && pc !== c.cik) { // a reorganized company: older periods are filed under the previous registrant
+    const old = await secGet(`${SEC_DATA}/api/xbrl/companyfacts/CIK${pc}.json`, 24 * 7);
+    if (old.status === STATUS.OK) { cf = mergeCompanyFacts(cf, old.data); predecessor = { cik: pc, name: old.data.entityName }; }
+  }
   const fields = {}, annualMap = {}, tagsUsed = {};
   for (const key of Object.keys(TAGS)) {
     const f = factsFor(cf, key);
@@ -301,7 +325,7 @@ export async function secFinancials(ticker) {
     const w = (cf?.facts?.['us-gaap']?.WeightedAverageNumberOfDilutedSharesOutstanding?.units?.shares || []).slice().sort((a, b) => (a.end < b.end ? -1 : 1)).at(-1);
     if (w) shares = { value: w.val, asOf: w.end, basis: 'weighted diluted shares (fallback: cover-page count older than 200 days or missing)' };
   }
-  return { status: STATUS.OK, cik: c.cik, fetchedAt: r.fetchedAt, cacheNote: r.cacheNote || null, name: cf.entityName, fields, annual, tagsUsed, shares, dpsHistory: annualDps(cf), quarterlyDps: secQuarterlyDps(cf, new Date().toISOString().slice(0, 10)),
+  return { status: STATUS.OK, cik: c.cik, predecessor, fetchedAt: r.fetchedAt, cacheNote: r.cacheNote || null, name: cf.entityName, fields, annual, tagsUsed, shares, dpsHistory: annualDps(cf), quarterlyDps: secQuarterlyDps(cf, new Date().toISOString().slice(0, 10)),
     source: { label: 'SEC EDGAR XBRL company facts', url: `https://www.sec.gov/cgi-bin/browse-edgar?action=getcompany&CIK=${c.cik}&type=10-K`, fetchedAt: r.fetchedAt } };
 }
 
@@ -309,6 +333,14 @@ export async function secFinancials(ticker) {
  * Pick one coherent period for a set of flow fields so ratios never mix periods. Uses TTM when every field's TTM ends on
  * the same date; otherwise falls back to the latest fiscal year all fields report, and says so. Exported for tests.
  */
+/** Add capital expenditures for the same period as the core figures; when the company does not report capex (banks, some
+ *  utilities) the core figures still stand and capex stays unknown (never zero), so free cash flow is not computed. Exported for tests. */
+export function withCapex(core, capex) {
+  if (core.status !== STATUS.OK) return core;
+  let v = null;
+  if (capex?.status === STATUS.OK) v = capex.ttmEnd === core.end ? capex.ttm : capex.byEnd?.[Object.keys(capex.byEnd || {}).find((x) => Math.abs(daysBetween(x, core.end)) <= 7)] ?? null;
+  return v != null ? { ...core, values: { ...core.values, capex: v } } : { ...core, values: { ...core.values, capex: null }, note: [core.note, `Capital expenditures not reported for the period ending ${core.end}; free cash flow is not computed.`].filter(Boolean).join(' ') };
+}
 export function alignPeriods(fields, keys) {
   const f = keys.map((k) => [k, fields?.[k]]);
   const missing = f.filter(([, v]) => !v || v.status !== STATUS.OK || v.ttm == null).map(([k]) => k);
@@ -408,7 +440,7 @@ export async function liveSnapshot(entry, asOf) {
   }
   let financials = null, balance = null, marketCap = null;
   if (sec.status === STATUS.OK) {
-    const core = alignPeriods(sec.fields, ['revenue', 'operatingIncome', 'netIncome', 'ocf', 'capex']);
+    const core = withCapex(alignPeriods(sec.fields, ['revenue', 'operatingIncome', 'netIncome', 'ocf']), sec.fields.capex);
     const divSet = alignPeriods(sec.fields, ['netIncome', 'ocf', 'capex', 'dividendsPaid']);
     const bal = alignBalance(sec.fields);
     const periods = Object.fromEntries(Object.entries(sec.fields).map(([k, v]) => [k, v.status === STATUS.OK ? { end: v.ttmEnd, basis: v.basis } : { status: v.status }]));

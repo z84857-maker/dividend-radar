@@ -241,7 +241,12 @@ export async function refreshDaily({ reason = 'scheduled', log = console.log } =
   const snaps = {};
   const need = new Map(state.watchlist.map((w) => [w.ticker, w]));
   for (const w of state.watchlist) for (const p of w.peers || []) if (!need.has(p)) need.set(p, { ticker: p, sector: w.sector, industry: w.industry, type: 'operating', peers: [] });
-  for (const [t, entry] of need) snaps[t] = retainOnFailure(await getSnapshot(entry, asOf, state), prevSnaps[t]);
+  let done = 0;
+  for (const [t, entry] of need) {
+    snaps[t] = retainOnFailure(await getSnapshot(entry, asOf, state), prevSnaps[t]);
+    const errs = snaps[t].dataErrors || [];
+    log(`[refresh] ${++done}/${need.size} ${t}${errs.length ? ` — ${errs.length} data issue(s): ${errs.map((e) => String(e).slice(0, 80)).join(' | ')}` : ' ok'}`);
+  }
 
   const spy = await getSeries(cfg.watchlist.benchmark.ticker, asOf, state, { etf: true });
   const sectors = {};

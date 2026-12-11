@@ -101,3 +101,18 @@ test('theme companies are reloaded when a stored snapshot has no financials or i
   const e = themeCompanyEntries({ themes: { themes: [{ name: 'A', companies: [{ ticker: 'VRT', name: 'Vertiv' }] }], candidates: [{ name: 'B', companies: [{ ticker: 'VRT' }, { ticker: 'X' }] }] } });
   assert.deepEqual(e.map((x) => x.ticker), ['VRT', 'X']);
 });
+
+import { withCapex, mergeCompanyFacts } from '../src/providers/live.js';
+test('core figures stand when capex is not reported; capex stays unknown, never zero', () => {
+  const core = { status: 'ok', end: '2026-09-30', values: { revenue: 100, operatingIncome: 20, netIncome: 15, ocf: 25 } };
+  const none = withCapex(core, { status: 'missing' });
+  assert.equal(none.status, 'ok'); assert.equal(none.values.capex, null); assert.match(none.note, /not computed/);
+  const some = withCapex(core, { status: 'ok', ttmEnd: '2026-09-30', ttm: 7 });
+  assert.equal(some.values.capex, 7);
+});
+test('a reorganized registrant keeps its own facts and gains the predecessor\'s earlier periods', () => {
+  const cur = { entityName: 'New', facts: { 'us-gaap': { Revenues: { units: { USD: [{ start: '2026-01-01', end: '2026-09-30', val: 3, form: '10-Q' }] } } } } };
+  const old = { entityName: 'Old', facts: { 'us-gaap': { Revenues: { units: { USD: [{ start: '2025-01-01', end: '2025-12-31', val: 4, form: '10-K' }, { start: '2026-01-01', end: '2026-09-30', val: 99, form: '10-Q' }] } } } } };
+  const m = mergeCompanyFacts(cur, old).facts['us-gaap'].Revenues.units.USD;
+  assert.equal(m.length, 2); assert.equal(m.find((x) => x.end === '2026-09-30').val, 3);
+});

@@ -84,7 +84,7 @@ export function stockAnalytics(s, spy = [], cfg) {
   const n = annual.length;
   const g = (k, yrs) => (n > yrs ? cagr(annual[n - 1 - yrs][k], annual[n - 1][k], yrs) : null);
   out.growth = { revenue3y: round(g('revenue', 3), 4), revenue5y: round(g('revenue', 5), 4), netIncome3y: round(g('netIncome', 3), 4),
-    fcf3y: n > 3 ? round(cagr(annual[n - 4].ocf - annual[n - 4].capex, annual[n - 1].ocf - annual[n - 1].capex, 3), 4) : null };
+    fcf3y: n > 3 && [annual[n - 4], annual[n - 1]].every((a) => a.ocf != null && a.capex != null) ? round(cagr(annual[n - 4].ocf - annual[n - 4].capex, annual[n - 1].ocf - annual[n - 1].capex, 3), 4) : null };
 
   // ---------- valuation ----------
   const mcap = s.marketCap, debt = s.balance?.totalDebt ?? null, cash = s.balance?.cash ?? null, equity = s.balance?.equity ?? null;
