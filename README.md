@@ -216,6 +216,10 @@ The auditor (`scripts/audit_workbook.py`) reads formulas from the workbook itsel
 
 **Limits.** The auditor's checks were written knowing the four error types, so its 100% precision and recall on the test copy show the checks work, not that they would catch every unknown error. Peer and target figures are from SEC structured data; three peers don't tag interest expense separately, so their cost of debt is the median of the others (labeled). Cash flows between the latest balance sheet and the valuation date are not modeled separately. Lockheed Martin's Ultra Maritime acquisition (closed Oct. 26, 2026, after the last balance sheet) is treated as value-neutral and disclosed. Synergy, premium and risk-premium inputs are analyst assumptions and are labeled as such everywhere.
 
+## Website (read-only snapshot)
+
+`node scripts/export_site.mjs http://localhost:3000 site` writes a static copy of the running app to `site/`: every page, the 37 stock pages and the valuation workspace (assumptions stay editable; the model runs in the browser). Settings, the watchlist and Refresh are disabled in this copy, and the Excel, test-copy and pitch links point to the files in this repository. Any static host can serve the folder.
+
 ## Customize
 
 - **Watchlist:** use the in-app editor, or edit `config/watchlist.json` (32 tickers by default, including JPM and O to show separate evaluation).

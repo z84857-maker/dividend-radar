@@ -1,4 +1,5 @@
 import { viewValuation } from './valuation.js';
+import { STATIC, apiUrl, READ_ONLY } from './static.js';
 // Dividend Radar dashboard — vanilla JS, hash routing, renders JSON from the local API.
 const $ = (s) => document.querySelector(s);
 const app = $('#app');
@@ -8,8 +9,8 @@ const spct = (x, d = 1) => (x == null || !isFinite(x) ? '—' : `<span class="${
 const money = (x) => { if (x == null || !isFinite(x)) return '—'; const a = Math.abs(x), s = x < 0 ? '−' : ''; return a >= 1e12 ? `${s}$${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${s}$${(a / 1e9).toFixed(1)}B` : a >= 1e6 ? `${s}$${(a / 1e6).toFixed(0)}M` : `${s}$${a.toFixed(2)}`; };
 const num = (x, d = 2) => (x == null || !isFinite(x) ? '—' : Number(x).toFixed(d));
 const tk = (t) => `<a class="tick" href="#/stock/${esc(t)}">${esc(t)}</a>`;
-const get = (u) => fetch(u).then((r) => r.json());
-const post = (u, b) => fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
+const get = (u) => fetch(apiUrl(u)).then((r) => { if (STATIC && !r.ok) throw new Error('This page is not included in the website snapshot. Run the app locally to see every ticker.'); return r.json(); });
+const post = (u, b) => STATIC ? Promise.resolve(READ_ONLY) : fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json());
 function toast(msg) { const d = document.createElement('div'); d.className = 'toast'; d.textContent = msg; document.body.append(d); setTimeout(() => d.remove(), 3500); }
 
 let STATE = null;
@@ -494,11 +495,12 @@ async function route() {
     else if (p.startsWith('/valuation/')) await viewValuation(decodeURIComponent(p.slice(11)).toUpperCase());
     else if (p.startsWith('/stock/')) await viewStock(decodeURIComponent(p.slice(7)).toUpperCase());
     else await viewShort();
-  } catch (e) { app.innerHTML = `<div class="nopick"><h2>Something went wrong</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); }
+  } catch (e) { app.innerHTML = `<div class="nopick"><h2>${STATIC && /snapshot/.test(e.message) ? 'Not in this snapshot' : 'Something went wrong'}</h2><p class="muted">${esc(e.message)}</p></div>`; console.error(e); }
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', route);
 $('#jump').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#jump-input').value.trim().toUpperCase(); if (v) location.hash = `#/stock/${v}`; $('#jump-input').value = ''; });
+if (STATIC) $('.refresh').hidden = true;
 $('#refresh-btn').addEventListener('click', () => { $('#refresh-menu').hidden = !$('#refresh-menu').hidden; });
 document.addEventListener('click', (e) => { if (!e.target.closest('.refresh')) $('#refresh-menu').hidden = true; });
 $('#refresh-menu').addEventListener('click', async (e) => {
