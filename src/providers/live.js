@@ -453,7 +453,11 @@ export async function liveSnapshot(entry, asOf) {
     };
     if (financials.ttm && divSet.status === STATUS.OK && divSet.end === core.end) financials.ttm.dividendsPaid = divSet.values.dividendsPaid;
     inputs.financials = input(core.status, { source: 'SEC EDGAR XBRL', observedAt: core.end || null, fetchedAt: sec.fetchedAt, note: [core.note || core.reason, sec.cacheNote].filter(Boolean).join(' ') || null, basis: core.basis });
-    inputs.dividendFinancials = input(divSet.status, { source: 'SEC EDGAR XBRL', observedAt: divSet.end || null, fetchedAt: sec.fetchedAt, note: divSet.note || divSet.reason || null, basis: divSet.basis });
+    // a company that pays no dividend reports no dividends paid: that is "none", not missing data
+    const noDividend = divSet.status === STATUS.MISSING && (divSet.missing || []).join() === 'dividendsPaid' && inputs.dividends.status === STATUS.EMPTY;
+    inputs.dividendFinancials = noDividend
+      ? input(STATUS.EMPTY, { source: 'SEC EDGAR XBRL', fetchedAt: sec.fetchedAt, note: 'No dividends paid' })
+      : input(divSet.status, { source: 'SEC EDGAR XBRL', observedAt: divSet.end || null, fetchedAt: sec.fetchedAt, note: divSet.note || divSet.reason || null, basis: divSet.basis });
     inputs.balance = input(bal.status, { source: 'SEC EDGAR XBRL', observedAt: bal.asOf || null, fetchedAt: sec.fetchedAt, note: bal.reason || [bal.note, bal.basis && `Debt = ${bal.basis}`].filter(Boolean).join('. ') || null });
     if (bal.status === STATUS.OK) balance = { totalDebt: bal.totalDebt, cash: bal.cash, equity: bal.equity, asOf: bal.asOf };
     if (last?.c && sec.shares?.value) marketCap = last.c * sec.shares.value;
