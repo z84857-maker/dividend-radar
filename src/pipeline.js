@@ -195,6 +195,7 @@ export async function refreshDaily({ reason = 'scheduled', log = console.log } =
   // whole-refresh failure: keep the last good snapshot instead of publishing degraded rankings
   const priceFails = state.watchlist.filter((w) => snaps[w.ticker]?.inputs?.prices?.status !== 'ok' || snaps[w.ticker]?.inputs?.prices?.retained).length;
   const fatal = spy.status !== 'ok' ? `S&P 500 benchmark data ${spy.status}${spy.note ? ` (${spy.note})` : ''}` : priceFails > state.watchlist.length / 2 ? `prices unavailable for ${priceFails} of ${state.watchlist.length} stocks` : null;
+  if (fatal && !state.lastDaily && process.env.WEBSITE_BUILD) throw new RefreshError(fatal);
   if (fatal && state.lastDaily) {
     state.lastRefreshError = { at: new Date().toISOString(), asOf, reason: fatal };
     state.refreshLog = [{ kind: 'daily', asOf, at: state.lastRefreshError.at, reason, failed: fatal, changes: 0 }, ...state.refreshLog].slice(0, 100);

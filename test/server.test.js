@@ -57,6 +57,8 @@ test('demo refresh and legacy files expose only dividend features', { timeout: 1
     execFileSync(process.execPath, ['scripts/build-website.js', base, out], { env: { DATA_MODE: 'demo' } });
     assert.match(readFileSync(join(out, 'index.html'), 'utf8'), /data-static/);
     const read = name => JSON.parse(readFileSync(join(out, 'api', name + '.json')));
+    assert.equal(typeof read('state').updates.open, 'boolean');
+    assert.deepEqual(read('state').updates.items, []);
     assert.deepEqual(read('rankings/dividend'), ranking);
     assert.deepEqual(read('stock/' + ranking.top.ticker), stock);
     for (const page of ['state', 'changes', 'picks', 'sources', 'config']) assert.ok(read(page));

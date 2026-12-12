@@ -4,11 +4,9 @@ import { fetchStatus, STATUS } from '../net.js';
 import { stripHtml, classifyGuidance, classify8kItem, dedupeEvents } from '../catalysts.js';
 
 const MAX_DOCS = 6;
-let secLast = 0;
-const throttle = async () => { const w = 120 - (Date.now() - secLast); if (w > 0) await new Promise((r) => setTimeout(r, w)); secLast = Date.now(); };
-const sec = (url, as = 'json', ttlHours = 24) => fetchStatus(url, { headers: { 'User-Agent': process.env.SEC_USER_AGENT || '', Accept: as === 'json' ? 'application/json' : 'text/html' }, as, ttlHours, maxStaleHours: 96, throttle, label: 'SEC', timeoutMs: 20000 });
+const sec = (url, as = 'json', ttlHours = 24) => fetchStatus(url, { headers: { 'User-Agent': process.env.SEC_USER_AGENT || '', Accept: as === 'json' ? 'application/json' : 'text/html' }, as, ttlHours, maxStaleHours: 96, label: 'SEC', timeoutMs: 20000 });
 
-async function filingText(cik, acc, primary) {
+export async function filingText(cik, acc, primary) {
   const base = `https://www.sec.gov/Archives/edgar/data/${Number(cik)}/${acc}`;
   const idx = await sec(`${base}/index.json`, 'json', 24 * 30);
   const files = idx.status === STATUS.OK ? (idx.data?.directory?.item || []).map((x) => x.name) : [];
@@ -18,7 +16,8 @@ async function filingText(cik, acc, primary) {
     const r = await sec(`${base}/${f}`, 'text', 24 * 30);
     if (r.status === STATUS.OK) parts.push(stripHtml(r.data).slice(0, 150000));
   }
-  return { text: parts.join(' '), urlEx99: ex99 ? `${base}/${ex99}` : null, ok: parts.length > 0 };
+  const complete = idx.status === STATUS.OK && parts.length === (ex99 ? 2 : 1);
+  return { complete, parts, text: parts.join(' '), urlEx99: ex99 ? `${base}/${ex99}` : null, ok: parts.length > 0 };
 }
 
 export async function liveCatalysts(ticker, asOf, { cik, revenueTTM } = {}) {
