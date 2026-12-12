@@ -24,13 +24,18 @@ export function parseChart(j) {
 
 /** Yahoo usually returns split-adjusted dividends. Only adjust if the amounts visibly jump by the split ratio. */
 export function splitAdjust(divs, splits) {
-  const out = divs.map((d) => ({ ...d }));
+  const out = divs.map((d) => ({ ...d, splitAdjusted: d.splitAdjusted ?? null }));
   for (const s of splits) {
     if (!(s.ratio > 1)) continue;
     const before = out.filter((d) => d.exDate < s.date).slice(-2), after = out.filter((d) => d.exDate >= s.date).slice(0, 2);
     if (!before.length || !after.length) continue;
     const jump = Math.min(...before.map((d) => d.amount)) / Math.max(...after.map((d) => d.amount));
-    if (jump > s.ratio * 0.75) for (const d of out) if (d.exDate < s.date) d.amount = +(d.amount / s.ratio).toFixed(6);
+    if (jump > s.ratio * 0.75) {
+      for (const d of out) if (d.exDate < s.date) {
+        d.amount = +(d.amount / s.ratio).toFixed(6);
+        d.splitAdjusted = true;
+      }
+    }
   }
   return out;
 }

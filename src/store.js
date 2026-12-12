@@ -14,7 +14,7 @@ const writeAt = (p, v) => { fs.mkdirSync(path.dirname(p), { recursive: true }); 
 
 export function loadConfig() {
   const c = (f) => JSON.parse(fs.readFileSync(path.resolve('config', f), 'utf8'));
-  return { watchlist: c('watchlist.json'), scoring: c('scoring.json'), themes: c('themes.json'), valuation: c('valuation.json') };
+  return { watchlist: c('watchlist.json'), scoring: c('scoring.json') };
 }
 
 /** One-time migration from the single-file layout (data/state.json) to per-mode folders + shared settings. */
@@ -39,7 +39,7 @@ export function loadSettings(cfg) {
 export const saveSettings = (s) => writeAt(path.join(ROOT(), 'settings.json'), { watchlist: s.watchlist, weightOverrides: s.weightOverrides || {} });
 
 export function freshState() {
-  return { version: 2, mode: mode(), demo: { day: -1, dayDates: {} }, lastDaily: null, lastGoodDaily: null, lastThemes: null, lastRefreshError: null, rankings: {}, changes: [], picks: [], aiCache: {}, refreshLog: [] };
+  return { version: 2, mode: mode(), demo: { day: -1, dayDates: {} }, lastDaily: null, lastGoodDaily: null, lastRefreshError: null, rankings: {}, changes: [], picks: [], aiCache: {}, refreshLog: [] };
 }
 /** State for the current mode, with the shared settings (watchlist, weights) attached. */
 export function loadState(cfg) {

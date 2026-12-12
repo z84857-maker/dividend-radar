@@ -1,5 +1,5 @@
 // LIVE provider — SEC EDGAR (financials, dividend history, filings), Financial Modeling Prep (prices, dividends,
-// earnings calendar), with Nasdaq.com / Yahoo as unofficial price fallbacks, and FRED for macro series.
+// splits), with Nasdaq.com / Yahoo as unofficial price fallbacks.
 //
 // Every input that can affect eligibility carries { status, source, observedAt (bar date or financial period end),
 // fetchedAt, note }. Provider failures are never silently turned into "no data": a rate-limited dividend endpoint is
@@ -53,7 +53,7 @@ const SPECIAL_WORDS = ['special', 'supplemental', 'one-time', 'one time', 'extra
 export function normalizeDividends(rows = []) {
   return rows.filter((d) => (d.adjDividend ?? d.dividend) > 0).map((d) => {
     const tag = `${d.label || ''} ${d.frequency || ''}`.toLowerCase();
-    return { exDate: d.date, payDate: d.paymentDate || null, amount: Number(d.adjDividend ?? d.dividend), kind: SPECIAL_WORDS.some((w) => tag.includes(w)) ? 'special' : 'regular', label: d.frequency || d.label || null };
+    return { exDate: d.date, payDate: d.paymentDate || null, amount: Number(d.adjDividend ?? d.dividend), splitAdjusted: d.adjDividend != null, kind: SPECIAL_WORDS.some((w) => tag.includes(w)) ? 'special' : 'regular', label: d.frequency || d.label || null };
   }).sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
 }
 const parseFmpHistory = (rows) => (Array.isArray(rows) ? rows : rows?.historical || []).map((x) => ({ d: x.date, o: x.open, h: x.high, l: x.low, c: x.close, v: x.volume })).filter((x) => x.d && x.c > 0).sort((a, b) => (a.d < b.d ? -1 : 1));
@@ -282,9 +282,9 @@ export function mergeDividendHistory(recent, dpsHistory) {
   const synth = [];
   for (const y of dpsHistory) for (const back of [270, 180, 90, 0]) {
     const d = addDays(y.end, -back);
-    if (d < cutoff) synth.push({ exDate: d, amount: +(y.dps * scale / 4).toFixed(6), kind: 'regular', label: 'SEC 10-K annual DPS ÷ 4 (date approximate)', synthetic: true });
+    if (d < cutoff) synth.push({ exDate: d, amount: +(y.dps * scale / 4).toFixed(6), kind: 'regular', label: 'SEC 10-K annual DPS ÷ 4 (date approximate)', synthetic: true, splitAdjusted: scale !== 1 ? true : null });
   }
-  for (const qq of dpsHistory.quarters || []) if (qq.end < cutoff) synth.push({ exDate: qq.end, amount: +(qq.dps * scale).toFixed(6), kind: 'regular', label: 'SEC 10-Q quarterly DPS (date approximate)', synthetic: true });
+  for (const qq of dpsHistory.quarters || []) if (qq.end < cutoff) synth.push({ exDate: qq.end, amount: +(qq.dps * scale).toFixed(6), kind: 'regular', label: 'SEC 10-Q quarterly DPS (date approximate)', synthetic: true, splitAdjusted: scale !== 1 ? true : null });
   return [...synth, ...recent].sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
 }
 
@@ -402,31 +402,6 @@ export function alignBalance(fields) {
   return { status: STATUS.MISSING, reason: `not reported for a common date: ${miss.join(', ')}` };
 }
 
-/** Count 10-K filings mentioning a phrase per year, normalized by total 10-K volume (via a phrase present in every 10-K). */
-export async function filingMentions(keywords, asOf) {
-  const y = Number(asOf.slice(0, 4)), byYear = {}, totals = {}, samples = [];
-  let status = STATUS.OK, error = null;
-  for (const yr of [y - 3, y - 2, y - 1]) {
-    let n = 0;
-    for (const q of keywords) {
-      const r = await secGet(`https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent(q)}&forms=10-K&dateRange=custom&startdt=${yr}-01-01&enddt=${yr}-12-31`, 24 * 6);
-      if (r.status !== STATUS.OK) { status = r.status; error = r.error; continue; }
-      n += r.data?.hits?.total?.value ?? 0;
-      if (yr === y - 1) for (const h of (r.data?.hits?.hits || []).slice(0, 3)) {
-        const s = h._source || {};
-        const [adsh] = String(h._id || '').split(':');
-        const cik = String(s.ciks?.[0] || '').replace(/^0+/, '');
-        if (adsh && cik) samples.push({ company: s.display_names?.[0] || cik, date: s.file_date, url: `https://www.sec.gov/Archives/edgar/data/${cik}/${adsh.replaceAll('-', '')}/${String(h._id).split(':')[1] || ''}` });
-      }
-    }
-    byYear[yr] = n;
-    const t = await secGet(`https://efts.sec.gov/LATEST/search-index?q=${encodeURIComponent('"risk factors"')}&forms=10-K&dateRange=custom&startdt=${yr}-01-01&enddt=${yr}-12-31`, 24 * 14);
-    totals[yr] = t.status === STATUS.OK ? t.data?.hits?.total?.value ?? null : null;
-  }
-  const share = Object.fromEntries(Object.keys(byYear).map((k) => [k, totals[k] ? byYear[k] / totals[k] : null]));
-  return { status, error, byYear, totals, share, samples: samples.slice(0, 5), url: `https://www.sec.gov/edgar/search/#/q=${encodeURIComponent(keywords[0])}&forms=10-K` };
-}
-
 // ---------------- snapshot ----------------
 export async function liveSnapshot(entry, asOf) {
   const t = entry.ticker;
@@ -477,7 +452,7 @@ export async function liveSnapshot(entry, asOf) {
   } else {
     for (const k of ['financials', 'dividendFinancials', 'balance', 'marketCap']) inputs[k] = input(sec.status, { source: 'SEC EDGAR XBRL', note: sec.error || null });
   }
-  inputs.catalysts = input(cat.status || STATUS.OK, { source: 'SEC 8-K filings + FMP earnings calendar', fetchedAt: cat.fetchedAt || null, note: cat.error || null });
+  inputs.catalysts = input(cat.status || STATUS.OK, { source: 'SEC filings', fetchedAt: cat.fetchedAt || null, note: cat.error || null });
   const sources = [];
   const SRC = { fmp: { label: 'FMP daily prices', url: `https://financialmodelingprep.com/financial-summary/${t}` }, nasdaq: { label: 'Nasdaq.com daily prices (unofficial)', url: `https://www.nasdaq.com/market-activity/stocks/${t.toLowerCase()}/historical` }, yahoo: { label: 'Yahoo Finance daily prices (unofficial)', url: `https://finance.yahoo.com/quote/${t}/history` } };
   if (px.source) sources.push({ ...SRC[px.source], asOf: last?.d, fetchedAt: px.fetchedAt });
@@ -486,12 +461,12 @@ export async function liveSnapshot(entry, asOf) {
   if (sec.source) sources.push({ ...sec.source, asOf: financials?.ttmEnd });
   for (const s of cat.sources || []) sources.push(s);
   return {
-    ticker: t, name: entry.name || sec.name || t, sector: entry.sector, industry: entry.industry, type: entry.type || 'operating', peers: entry.peers || [],
+    ticker: t, name: entry.name || sec.name || t, sector: entry.sector, industry: entry.industry, type: entry.type || 'operating',
     demo: false, asOf, fetchedAt: new Date().toISOString(), inputs,
     price: { last: last?.c ?? null, date: last?.d ?? null, history: hist },
     marketCap, balance, financials,
     dividends: secDividendRows ? mergeDividendHistory(secDividendRows, sec.dpsHistory) : mergeDividendHistory(dv.dividends, sec.dpsHistory),
-    earnings: cat.earnings || null, events: cat.events || [], news: [], sources,
+    events: cat.events || [], news: [], sources,
     dataErrors: Object.entries(inputs).filter(([, v]) => v.status !== STATUS.OK && v.status !== STATUS.EMPTY).map(([k, v]) => `${k}: ${v.status}${v.note ? ` — ${v.note}` : ''}`),
   };
 }
@@ -500,19 +475,4 @@ export async function liveSeries(ticker, asOf, { dividends = true, etf = false, 
   const p = await priceHistory(ticker, asOf, { etf, days });
   const d = dividends ? await dividendHistory(ticker, { etf }) : { status: STATUS.OK, dividends: [] };
   return { status: p.status, history: p.history, source: p.source, fetchedAt: p.fetchedAt, note: p.note, dividends: d.dividends, dividendStatus: d.status };
-}
-
-// ---------------- FRED (St. Louis Fed) — free, no key ----------------
-export function parseFredCsv(text) {
-  return text.trim().split('\n').slice(1).map((l) => l.split(',')).filter((r) => r[1] && r[1] !== '.' && !isNaN(Number(r[1]))).map((r) => ({ d: r[0], v: Number(r[1]) }));
-}
-export async function fredSeries(id, asOf, days = 400) {
-  const r = await fetchStatus(`https://fred.stlouisfed.org/graph/fredgraph.csv?id=${id}&cosd=${addDays(asOf, -days)}&coed=${asOf}`, { headers: { 'User-Agent': BROWSER_UA }, as: 'text', cacheKey: `fred_${id}_${asOf}`, ttlHours: 12, maxStaleHours: 48, label: 'FRED' });
-  if (r.status !== STATUS.OK) return null;
-  const rows = parseFredCsv(r.data);
-  return rows.length ? rows : null;
-}
-export async function liveMacro(asOf) {
-  const [vix, curve, hy] = await Promise.all([fredSeries('VIXCLS', asOf), fredSeries('T10Y2Y', asOf), fredSeries('BAMLH0A0HYM2', asOf)]);
-  return { vix, curve, hy, source: { label: 'FRED, Federal Reserve Bank of St. Louis (VIXCLS, T10Y2Y, BAMLH0A0HYM2)', url: 'https://fred.stlouisfed.org/' } };
 }

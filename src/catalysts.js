@@ -1,35 +1,14 @@
-// Catalysts and developments: pure parsing, verification, de-duplication and scoring (no network here).
+// Catalysts and developments: pure parsing, verification, and de-duplication (no network here).
 //
 // Event shape: { id, type, title, publishedAt (YYYY-MM-DD the source became public), eventDate (if known),
 //   url, sources: [{label, url}], verification, direction (+1 | -1 | null), material (true | false | null), quote }
 // verification:
-//   'confirmed'      — the company (filing or IR release) explicitly states the date (earnings dates only)
 //   'verified-text'  — the underlying disclosure text was read and supports the type/direction
-//   'estimated'      — a provider date the company has not confirmed
 //   'possible'       — filing metadata only (e.g. 8-K item number); shown for review, never scored
-import { addDays, daysBetween, round, clamp } from './util.js';
+import { daysBetween } from './util.js';
 
-const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December';
-const MON_IDX = Object.fromEntries(MONTHS.split('|').map((m, i) => [m.toLowerCase(), i + 1]));
 export const stripHtml = (html) => String(html || '').replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/g, ' ').replace(/&amp;/g, '&').replace(/&#8217;|&rsquo;/g, "'").replace(/&#822[01];|&[lr]dquo;/g, '"').replace(/\s+/g, ' ').trim();
 const sentences = (text) => text.split(/(?<=[.!?])\s+(?=[A-Z"(])/);
-
-/** Find an explicit future earnings date the company announces ("will report ... results on February 3, 2027"). */
-export function parseEarningsDateAnnouncement(text, publishedAt) {
-  for (const s of sentences(text)) {
-    if (!/(results|earnings)/i.test(s) || !/(will|to)\s+(report|release|announce|host|hold|issue|discuss)/i.test(s)) continue;
-    const re = new RegExp(`(${MONTHS})\\s+(\\d{1,2}),?\\s*(\\d{4})?`, 'gi');
-    let m;
-    while ((m = re.exec(s))) {
-      const mon = MON_IDX[m[1].toLowerCase()], day = Number(m[2]);
-      let year = m[3] ? Number(m[3]) : Number(publishedAt.slice(0, 4));
-      let d = `${year}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-      if (!m[3] && d < publishedAt) { year += 1; d = `${year}-${String(mon).padStart(2, '0')}-${String(day).padStart(2, '0')}`; }
-      if (d >= publishedAt && daysBetween(publishedAt, d) <= 120) return { date: d, quote: s.slice(0, 280) };
-    }
-  }
-  return null;
-}
 
 /** Direction of a guidance change stated in a results release. Ambiguous or absent → null (no points). */
 export function classifyGuidance(text) {
@@ -98,47 +77,4 @@ export function dedupeEvents(events, windowDays = 5) {
     if (dup.direction == null && e.direction != null && e.verification !== 'possible') dup.direction = e.direction;
   }
   return out;
-}
-
-/**
- * Score upcoming catalysts and recent developments as of `asOf`. Events published after the cutoff are excluded.
- * Returns the exact contribution of each event.
- */
-export function scoreCatalysts(events, asOf, cfg) {
-  const C = cfg.rules.catalyst, D = cfg.rules.developments;
-  const afterCutoff = [], upcoming = [], developments = [];
-  for (const e of events) {
-    if (e.publishedAt && e.publishedAt > asOf) { afterCutoff.push({ ...e, excluded: 'published after the ranking cutoff' }); continue; }
-    const when = e.eventDate || e.publishedAt;
-    if (e.eventDate && e.eventDate > asOf) {
-      const inDays = daysBetween(asOf, e.eventDate);
-      if (inDays >= 1 && inDays <= C.upcomingDays) upcoming.push({ ...e, inDays });
-      continue;
-    }
-    const age = daysBetween(when, asOf);
-    if (age >= 0 && age <= D.recentDays) developments.push({ ...e, ageDays: age });
-  }
-  // upcoming: best single event (confirmed beats estimated); 'possible' never scores
-  let best = null;
-  for (const u of upcoming) {
-    const f = u.verification === 'confirmed' ? C.confirmed : u.verification === 'estimated' ? C.estimated : u.verification === 'verified-text' ? C.estimated : 0;
-    u.fraction = f;
-    if (!best || f > best.fraction) best = u;
-  }
-  const upcomingFraction = best?.fraction ?? 0;
-  for (const u of upcoming) u.points = u === best ? round(upcomingFraction * cfg.weights.catalyst, 2) : 0;
-  // developments: signed, decayed; unknown direction or unverified → 0
-  let net = 0;
-  for (const d of developments) {
-    const w = D.points[d.subtype || d.type] ?? 0;
-    const scorable = d.verification !== 'possible' && d.direction != null && d.direction !== 0 && w !== 0 && (d.material !== false);
-    const decay = 0.5 ** (d.ageDays / D.halfLifeDays);
-    d.rawFraction = scorable ? round(Math.abs(w) * Math.sign(d.direction) * decay, 4) : 0;
-    d.reason = scorable ? null : d.verification === 'possible' ? 'Not verified from the disclosure' : d.direction == null ? 'Direction unknown' : d.material === false ? 'Below materiality threshold' : 'Neutral';
-    net += d.rawFraction;
-  }
-  const devFraction = clamp(net, -1, 1);
-  const scale = net === 0 ? 0 : devFraction / net;
-  for (const d of developments) d.points = round(d.rawFraction * scale * cfg.weights.developments, 2);
-  return { upcomingFraction, upcoming: upcoming.sort((a, b) => a.inDays - b.inDays), best, developments, devFraction, afterCutoff };
 }

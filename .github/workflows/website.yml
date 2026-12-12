@@ -41,15 +41,12 @@ jobs:
       - name: Refresh rankings
         run: |
           node scripts/refresh.js daily
-          if [ "$(date -u +%u)" = "1" ] || ! node -e "process.exit(JSON.parse(require('fs').readFileSync('data/live/state.json','utf8')).lastThemes ? 0 : 1)" 2>/dev/null; then node scripts/refresh.js themes; fi
-      - name: Build valuation and export the site
+      - name: Build read-only dividend website
         run: |
           node src/server.js > server.log 2>&1 &
-          for i in $(seq 1 60); do curl -sf localhost:3000/api/state > /dev/null && break; sleep 2; done
-          T=$(curl -s localhost:3000/api/valuation | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s).ticker||''))")
-          if [ -n "$T" ]; then for i in $(seq 1 90); do curl -sf "localhost:3000/api/valuation/$T" > /dev/null && break; sleep 10; done; fi
-          node scripts/export_site.mjs http://localhost:3000 site
-          touch site/.nojekyll
+          trap 'kill "$!" 2>/dev/null || true' EXIT
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://localhost:3000/api/state > /dev/null
+          node scripts/build-website.js
       - name: Save data for the next run
         if: always()
         uses: actions/cache/save@v4
