@@ -13,7 +13,7 @@ import { round, addDays } from './util.js';
 import { nextTradingDay, isTradingDay } from './calendar.js';
 
 const SPLITS = [2, 3, 4, 5, 8, 10, 15, 20, 1 / 2, 1 / 3, 1 / 4, 1 / 5, 1 / 10, 1 / 20, 3 / 2, 2 / 3];
-export const WINDOWS = { short: [['1w', 7], ['4w', 28], ['8w', 56]], long: [['1y', 365], ['3y', 1095], ['5y', 1825]], dividend: [['1y', 365], ['3y', 1095], ['5y', 1825]] };
+export const WINDOWS = { dividend: [['1y', 365], ['3y', 1095], ['5y', 1825]] };
 const barOn = (h, d) => (h || []).find((x) => x.d === d) || null;
 const firstSessionOnOrAfter = (d) => (isTradingDay(d) ? d : nextTradingDay(d));
 

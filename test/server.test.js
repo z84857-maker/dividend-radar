@@ -1,0 +1,78 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+
+test('demo refresh and legacy files expose only dividend features', { timeout: 15000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'dividend-api-'));
+  const server = spawn(process.execPath, ['src/server.js'], {
+    env: { ...process.env, DATA_MODE: 'demo', DATA_DIR: dir, SCHEDULER: 'off', ANTHROPIC_API_KEY: '', PORT: '0' },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let errors = '';
+  server.stderr.on('data', chunk => { errors += chunk; });
+  t.after(async () => {
+    if (server.exitCode === null && !server.signalCode) {
+      const exit = once(server, 'exit');
+      server.kill();
+      await exit;
+    }
+    rmSync(dir, { recursive: true, force: true });
+    assert.equal(errors, '');
+  });
+  let base;
+  for await (const line of createInterface({ input: server.stdout })) {
+    const port = line.match(/localhost:(\d+)/)?.[1];
+    if (port) { base = 'http://127.0.0.1:' + port; break; }
+  }
+  assert.ok(base);
+  const get = async path => {
+    const response = await fetch(base + '/api/' + path);
+    assert.equal(response.status, 200, path);
+    return response.json();
+  };
+  const post = (path, body) => fetch(base + '/api/' + path, { method: 'POST', body: JSON.stringify(body) });
+  const html = await (await fetch(base)).text();
+  assert.match(html, /href="#\/dividends"/);
+  assert.doesNotMatch(html, /#\/(valuation|market|emerging|long|short)/);
+  const ranking = await get('rankings/dividend');
+  assert.ok(ranking.top);
+  const stock = await get('stock/' + ranking.top.ticker);
+  assert.ok(stock.snapshot.dividends.length);
+  assert.equal(stock.dividend.score, ranking.top.score);
+  for (const key of ['analytics', 'short', 'long', 'themes']) assert.ok(!(key in stock));
+  for (const route of ['/api/valuation', '/api/valuation/LMT', '/lib/model.js', '/exports/report.xlsx',
+    '/valuation.js', '/parked/package.json', ...['short', 'long', 'market', 'themes'].map(k => '/api/rankings/' + k)]) {
+    assert.equal((await fetch(base + route)).status, 404, route);
+  }
+  assert.equal((await post('refresh', { scope: 'themes' })).status, 400);
+  assert.equal((await post('weights', { category: 'longTerm', reset: true })).status, 400);
+  const file = join(dir, 'demo', 'state.json');
+  const state = JSON.parse(readFileSync(file));
+  assert.deepEqual(Object.keys(state.rankings), ['dividend']);
+  state.picks.push({ category: 'short' });
+  state.changes.push({ category: 'long' });
+  state.refreshLog.push({ kind: 'themes' });
+  state.rankings.market = { simple: { level: 'legacy' } };
+  writeFileSync(file, JSON.stringify(state));
+  assert.ok((await get('picks')).picks.every(p => p.category === 'dividend'));
+  assert.ok((await get('changes')).changes.every(c => c.category === 'dividend'));
+  const status = await get('state');
+  assert.ok(!('marketLevel' in status));
+  assert.ok(status.refreshLog.every(r => r.kind !== 'themes'));
+  const refreshed = await post('refresh', { scope: 'daily' });
+  assert.equal(refreshed.status, 200, await refreshed.clone().text());
+  assert.ok((await refreshed.json()).asOf > ranking.asOf);
+  // Day two of the synthetic replay contains a dividend cut.
+  assert.equal((await post('refresh', { scope: 'daily' })).status, 200);
+  const cut = (await get('changes')).changes.find(c => c.events?.some(e => e.type === 'dividend_cut'));
+  assert.ok(cut && cut.to < cut.from);
+  assert.equal((await post('weights', { category: 'dividend', reset: true })).status, 200);
+  assert.equal((await post('watchlist', { action: 'remove', ticker: cut.ticker })).status, 200);
+  const rescored = await get('rankings/dividend');
+  assert.ok(!rescored.table.some(row => row.ticker === cut.ticker));
+});

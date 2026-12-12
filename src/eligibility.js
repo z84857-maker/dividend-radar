@@ -12,13 +12,6 @@ function checkPrices(s, asOf, E, out) {
   if (p.status !== 'ok') return out.push(`stock prices ${p.status.replace('_', ' ')}${p.note ? ` (${p.note.slice(0, 90)})` : ''}`);
   if (!fresh(p.observedAt, asOf, E.priceMaxTradingDays)) out.push(`stock prices stale (last bar ${p.observedAt})`);
 }
-function checkSeries(label, series, asOf, maxDays, out) {
-  if (!series || series.status && series.status !== 'ok') return out.push(`${label} ${series?.status ? series.status.replace('_', ' ') : 'missing'}`);
-  const h = series.history || series;
-  const last = h?.at?.(-1)?.d;
-  if (!last) return out.push(`${label} missing`);
-  if (!fresh(last, asOf, maxDays)) out.push(`${label} stale (last bar ${last})`);
-}
 function checkPeriod(label, inp, asOf, maxDays, out) {
   if (!inp) return out.push(`${label} missing`);
   if (inp.status !== 'ok') return out.push(`${label} ${inp.status.replace('_', ' ')}${inp.note ? ` (${inp.note.slice(0, 90)})` : ''}`);
@@ -26,20 +19,14 @@ function checkPeriod(label, inp, asOf, maxDays, out) {
 }
 
 /**
- * @param {'short'|'long'|'dividend'} category
+ * @param {'dividend'} category
  * @param {object} s snapshot
- * @param {{asOf, benchmark, sectors}} ctx benchmark = {status, history}; sectors = {Sector: {status, history}}
+ * @param {{asOf}} ctx
  * @returns {{eligible: boolean, reasons: string[], disclosures: string[]}}
  */
 export function checkEligibility(category, s, ctx, cfg) {
   const E = cfg.eligibility, asOf = ctx.asOf, reasons = [], disclosures = [];
   if (!s) return { eligible: false, reasons: ['no data'], disclosures };
-  if (category === 'short') {
-    checkPrices(s, asOf, E, reasons);
-    if ((s.price?.history?.length || 0) < E.minHistoryDays) reasons.push(`fewer than ${E.minHistoryDays} days of price history`);
-    checkSeries('S&P 500 benchmark (SPY)', ctx.benchmark, asOf, E.benchmarkMaxTradingDays, reasons);
-    checkSeries(`sector ETF for ${s.sector || 'unknown sector'}`, ctx.sectors?.[s.sector], asOf, E.sectorEtfMaxTradingDays, reasons);
-  }
   if (category === 'dividend') {
     checkPrices(s, asOf, E, reasons);
     const d = st(s, 'dividends');
@@ -54,16 +41,6 @@ export function checkEligibility(category, s, ctx, cfg) {
     }
     checkPeriod('payout/coverage financials', st(s, 'dividendFinancials'), asOf, E.financialsMaxDays, reasons);
     if (st(s, 'dividendFinancials')?.basis === 'fiscal-year' && st(s, 'dividendFinancials')?.note) disclosures.push(st(s, 'dividendFinancials').note);
-  }
-  if (category === 'long') {
-    checkPeriod('fundamentals', st(s, 'financials'), asOf, E.financialsMaxDays, reasons);
-    checkPeriod('balance sheet (debt, cash, equity)', st(s, 'balance'), asOf, E.balanceMaxDays, reasons);
-    const b = st(s, 'balance'), f = st(s, 'financials');
-    if (b?.status === 'ok' && f?.observedAt && b.observedAt && b.observedAt < f.observedAt) disclosures.push(`Debt and cash are from the balance sheet of ${b.observedAt} (the latest date with debt in standard SEC data); income and cash-flow figures are for the period ending ${f.observedAt}.`);
-    const mc = st(s, 'marketCap');
-    if (!mc || mc.status !== 'ok' || !(s.marketCap > 0)) reasons.push(`market cap ${mc?.status || 'missing'}`);
-    checkPrices(s, asOf, E, reasons);
-    if (st(s, 'financials')?.basis === 'fiscal-year' && st(s, 'financials')?.note) disclosures.push(st(s, 'financials').note);
   }
   return { eligible: reasons.length === 0, reasons, disclosures };
 }

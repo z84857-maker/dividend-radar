@@ -11,17 +11,12 @@
   <div id="config-error" hidden></div>
   <div id="demo-banner" hidden>DEMO DATA — synthetic numbers generated from archetypes, not real company figures. Connect live sources to use real data (see README).</div>
   <header class="top">
-    <a class="brand" href="#/short">
+    <a class="brand" href="#/dividends">
       <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" /><circle cx="16" cy="16" r="7" /><path d="M16 16 L27 9" /><circle cx="16" cy="16" r="2" class="dot" /></svg>
       <span>Dividend Radar</span>
     </a>
     <nav id="nav">
-      <a href="#/market">Market</a>
-      <a href="#/short">Short-term</a>
-      <a href="#/long">Long-term</a>
-      <a href="#/emerging">Emerging</a>
       <a href="#/dividends">Dividends</a>
-      <a href="#/valuation">Valuation</a>
       <span class="sep"></span>
       <a href="#/changes">What changed</a>
       <a href="#/performance">Track record</a>
@@ -33,11 +28,6 @@
       <form id="jump"><input id="jump-input" placeholder="Find a ticker" aria-label="Open stock" maxlength="10" /></form>
       <div class="refresh">
         <button id="refresh-btn" class="btn ghostdark">Refresh</button>
-        <div class="menu" id="refresh-menu" hidden>
-          <button data-scope="daily">Rankings (daily)</button>
-          <button data-scope="themes">Emerging themes (weekly)</button>
-          <button data-scope="all">Everything</button>
-        </div>
       </div>
     </div>
   </header>

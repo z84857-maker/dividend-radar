@@ -1,0 +1,297 @@
+{
+  "_note": "Every point in the app comes from these rules. Weights are editable here or in the app (Method page). A factor earns weight x fraction, where fraction (0..1) comes from the linear 'ramps' below: value at 'zero' earns 0, value at 'full' earns 1, linear in between, clamped.",
+  "dividend": {
+    "weights": {
+      "yield": 10,
+      "payout": 25,
+      "fcf": 25,
+      "consistency": 20,
+      "growth": 20
+    },
+    "minScore": 55,
+    "minRequired": [
+      "yield",
+      "payout",
+      "fcf",
+      "consistency"
+    ],
+    "eligibleTypes": [
+      "operating"
+    ],
+    "separateTypes": [
+      "bank",
+      "reit",
+      "insurance"
+    ],
+    "rules": {
+      "yield": {
+        "zero": 0.0,
+        "full": 0.05,
+        "trapAbove": 0.09,
+        "comparePeriodDays": 365
+      },
+      "payout": {
+        "full": 0.5,
+        "zero": 1.0,
+        "split": {
+          "netIncome": 0.5,
+          "fcf": 0.5
+        }
+      },
+      "fcf": {
+        "positive": 0.2,
+        "coverage": {
+          "zero": 1.0,
+          "full": 2.0,
+          "share": 0.4
+        },
+        "trend": {
+          "zero": -0.1,
+          "full": 0.05,
+          "share": 0.4
+        }
+      },
+      "consistency": {
+        "fullYears": 25,
+        "cutWithin3y": 0.4,
+        "cutWithin10y": 0.7,
+        "suspensionWithin10y": 0.25,
+        "cutThreshold": -0.01
+      },
+      "growth": {
+        "zero": 0.0,
+        "full": 0.1,
+        "mix": {
+          "y1": 0.2,
+          "y3": 0.4,
+          "y5": 0.4
+        }
+      }
+    }
+  },
+  "longTerm": {
+    "weights": {
+      "revenueGrowth": 20,
+      "margins": 15,
+      "fcf": 15,
+      "balanceSheet": 10,
+      "competitive": 10,
+      "reinvestment": 10,
+      "valuation": 20
+    },
+    "dividendBonusMax": 5,
+    "dividendBonusMinScore": 70,
+    "minScore": 55,
+    "minAnnualYears": 4,
+    "rules": {
+      "revenueGrowth": {
+        "zero": 0.0,
+        "full": 0.2
+      },
+      "margins": {
+        "level": {
+          "zero": 0.0,
+          "full": 0.35,
+          "share": 0.7
+        },
+        "trend": {
+          "zero": -0.05,
+          "full": 0.05,
+          "share": 0.3
+        }
+      },
+      "fcf": {
+        "zero": 0.0,
+        "full": 0.3
+      },
+      "balanceSheet": {
+        "netDebtToFcf": {
+          "full": 0.0,
+          "zero": 6.0
+        }
+      },
+      "competitive": {
+        "grossMargin": {
+          "zero": 0.2,
+          "full": 0.6,
+          "share": 0.7
+        },
+        "stabilityStdev": {
+          "full": 0.01,
+          "zero": 0.06,
+          "share": 0.3
+        }
+      },
+      "reinvestment": {
+        "roic": {
+          "zero": 0.05,
+          "full": 0.25
+        },
+        "taxRate": 0.21
+      },
+      "valuation": {
+        "discountRate": 0.09,
+        "terminalGrowth": 0.03,
+        "years": 10,
+        "gap": {
+          "full": -0.05,
+          "zero": 0.1
+        }
+      }
+    }
+  },
+  "shortTerm": {
+    "weights": {
+      "catalyst": 20,
+      "developments": 15,
+      "earnings": 15,
+      "relMomentum": 20,
+      "volume": 10,
+      "volatility": 10,
+      "market": 10
+    },
+    "minScore": 55,
+    "minHistoryDays": 90,
+    "minDollarVolume": 50000000,
+    "rules": {
+      "catalyst": {
+        "upcomingDays": 56,
+        "confirmed": 1.0,
+        "estimated": 0.35
+      },
+      "earnings": {
+        "surprise": {
+          "zero": -0.05,
+          "full": 0.1
+        },
+        "neutral": 0.3,
+        "lookbackDays": 90
+      },
+      "relMomentum": {
+        "zero": -0.1,
+        "full": 0.1,
+        "mix": {
+          "d20": 0.5,
+          "d60": 0.5
+        }
+      },
+      "volume": {
+        "zero": 0.8,
+        "full": 1.5
+      },
+      "volatility": {
+        "idealLow": 0.012,
+        "idealHigh": 0.035,
+        "zeroAt": 0.07
+      },
+      "market": {
+        "trendShare": 0.5,
+        "momentum": {
+          "zero": -0.05,
+          "full": 0.04,
+          "share": 0.25
+        },
+        "vol": {
+          "full": 0.12,
+          "zero": 0.35,
+          "share": 0.25
+        }
+      },
+      "extended": {
+        "ret20Above": 0.15,
+        "relAbove": 0.12,
+        "above50dma": 0.15,
+        "penalty": 10
+      },
+      "developments": {
+        "recentDays": 30,
+        "halfLifeDays": 15,
+        "points": {
+          "guidance_raised": 1.0,
+          "guidance_lowered": 1.0,
+          "major_contract": 0.6,
+          "contract_termination": 0.5,
+          "restructuring": 0.6,
+          "impairment": 0.6,
+          "late_filing": 0.8
+        }
+      }
+    }
+  },
+  "themes": {
+    "weights": {
+      "demand": 40,
+      "scale": 30,
+      "risk": 30
+    },
+    "minScore": 45,
+    "evidenceTypeWeight": {
+      "contracts": 1.0,
+      "customer_spending": 1.0,
+      "adoption": 0.9,
+      "investment": 0.7,
+      "falling_costs": 0.7
+    },
+    "evidenceHalfLifeDays": 365,
+    "scale": {
+      "zeroUsd": 1000000000.0,
+      "fullUsd": 200000000000.0
+    },
+    "minIndependent": 2,
+    "attentionShare": 0.15,
+    "candidateMinShareGrowth": 0.2
+  },
+  "staleness": {
+    "priceMaxTradingDays": 2,
+    "financialsMaxDays": 200,
+    "themesMaxDays": 9
+  },
+  "dataIntegrity": {
+    "_note": "A late-filing notice (NT 10-Q/10-K) means reported financials may be revised. Such stocks stay visible and scored but cannot be long-term or dividend picks for this many days.",
+    "lateFilingExcludeDays": 90
+  },
+  "market": {
+    "_note": "Market outlook indicators. Score \u2265 constructiveAbove \u2192 Constructive, \u2264 cautiousBelow \u2192 Cautious, else Neutral. Not a price forecast.",
+    "weights": {
+      "trend": 30,
+      "breadth": 20,
+      "volatility": 20,
+      "credit": 15,
+      "curve": 15
+    },
+    "constructiveAbove": 65,
+    "cautiousBelow": 40,
+    "rules": {
+      "breadth": {
+        "zero": 0.2,
+        "full": 0.7
+      },
+      "vix": {
+        "zero": 32,
+        "full": 14
+      },
+      "hy": {
+        "zero": 6.0,
+        "full": 3.0
+      },
+      "hyChange": {
+        "zero": 0.75,
+        "full": -0.25
+      },
+      "curve": {
+        "zero": -0.75,
+        "full": 1.0
+      }
+    }
+  },
+  "eligibility": {
+    "_note": "Inputs every category needs before a stock can be ranked. Ages are counted from the ranking's market date.",
+    "priceMaxTradingDays": 2,
+    "benchmarkMaxTradingDays": 2,
+    "sectorEtfMaxTradingDays": 2,
+    "financialsMaxDays": 200,
+    "balanceMaxDays": 400,
+    "dividendMaxGapDays": 200,
+    "minHistoryDays": 90
+  }
+}

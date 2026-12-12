@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { scoreDividend } from '../src/scoring/dividend.js';
-import { impliedGrowth } from '../src/scoring/longTerm.js';
 import { computeRankings, diffRankings, retainOnFailure } from '../src/pipeline.js';
 import { updatePick, migratePick, windowSummary } from '../src/performance.js';
 import { normalizeDividends, annualAndTTM } from '../src/providers/live.js';
@@ -117,33 +116,19 @@ test('2. a dividend cut updates the dividend ranking (and shows in "What changed
   assert.ok(ev.drivers.some((d) => d.key === 'consistency' && d.delta < 0));
 });
 
-test('3. a non-dividend payer can earn the long-term top spot', () => {
-  const snaps = {
-    TSTG: snap('TSTG', { revGrowth: 0.22, opMargin: 0.3, grossMargin: 0.75, marketCap: 60e9 }), // no dividends
-    TSTD: snap('TSTD', { revGrowth: 0.03, opMargin: 0.15, grossMargin: 0.4, marketCap: 30e9, dividends: quarterly(0.8, 25, 0.06), dividendsPaid: 0.5e9 }),
-  };
-  const r = computeRankings(snaps, market(), scoring, AS_OF, wl('TSTG', 'TSTD'));
-  assert.equal(r.long.top.ticker, 'TSTG');
-  assert.equal(r.long.top.dividendBonus, 0);
-  assert.equal(r.long.top.metrics.paysDividend, false);
-  assert.match(r.long.top.dividendNote, /no penalty/);
-  assert.ok(r.dividend.nonPayers.some((x) => x.ticker === 'TSTG'));
-});
-
 test('4. missing data results in "No qualifying pick"', () => {
   const snaps = {
     TSTM: snap('TSTM', { financials: null, dividends: quarterly(0.8, 10), history: history({ days: 40 }) }),
     TSTN: snap('TSTN', { financials: null, history: history({ days: 40 }) }),
   };
   const r = computeRankings(snaps, market(), scoring, AS_OF, wl('TSTM', 'TSTN'));
-  for (const cat of ['short', 'long', 'dividend']) {
+  for (const cat of ['dividend']) {
     assert.equal(r[cat].top, null, `${cat} should have no top pick`);
     assert.match(r[cat].noPick, /^No qualifying pick/);
   }
   assert.match(r.details.TSTM.dividend.reason, /Excluded: .*financials missing|Missing required data/);
   assert.ok(r.details.TSTM.dividend.flags.some((f) => f.level === 'missing'));
-  assert.ok(r.long.counts.excluded === 2 && r.long.counts.scanned === 2, 'counts show scanned / excluded');
-  assert.match(r.long.noPick, /Main exclusion reasons: fundamentals missing/);
+  assert.ok(r.dividend.counts.excluded === 2 && r.dividend.counts.scanned === 2, 'counts show scanned / excluded');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -166,7 +151,6 @@ test('banks and REITs are evaluated separately', () => {
   const snaps = { TSTK: snap('TSTK', { type: 'bank', dividends: quarterly(1, 20), dividendsPaid: 1e9 }) };
   const r = computeRankings(snaps, market(), scoring, AS_OF, wl('TSTK'));
   assert.equal(r.dividend.separate[0].ticker, 'TSTK');
-  assert.equal(r.long.separate[0].ticker, 'TSTK');
 });
 
 test('dividend weights are configurable and change the ranking', () => {
@@ -183,10 +167,10 @@ test('dividend weights are configurable and change the ranking', () => {
 });
 
 test('pick performance includes dividends and compares with the benchmark over matching dates', () => {
-  const published = '2026-11-02';
-  const series = { history: history({ days: 60, start: 100, endPrice: 110 }), dividends: [{ exDate: '2026-11-20', amount: 1, kind: 'regular' }], dividendStatus: 'ok' };
-  const bench = { history: history({ days: 60, start: 500, endPrice: 510 }), dividends: [], dividendStatus: 'ok' };
-  const p = updatePick(newPick('short', 'TSTP', published), series, bench, AS_OF);
+  const published = '2025-11-03';
+  const series = { history: history({ days: 330, start: 100, endPrice: 110 }), dividends: [{ exDate: '2026-11-20', amount: 1, kind: 'regular' }], dividendStatus: 'ok' };
+  const bench = { history: history({ days: 330, start: 500, endPrice: 510 }), dividends: [], dividendStatus: 'ok' };
+  const p = updatePick(newPick('dividend', 'TSTP', published), series, bench, AS_OF);
   const entry = series.history.find((x) => x.d === nextTradingDay(published));
   assert.equal(p.entry.status, 'locked');
   assert.equal(p.entry.date, entry.d);
@@ -194,15 +178,9 @@ test('pick performance includes dividends and compares with the benchmark over m
   assert.ok(Math.abs(p.sinceEntry.stockReturn - ((series.history.at(-1).c + 1) / entry.c - 1)) < 1e-4);
   assert.equal(p.sinceEntry.start, p.entry.date);
   assert.ok(p.sinceEntry.excess > 0);
-  assert.ok(p.windows['1w'].available && p.windows['4w'].available && p.windows['8w'].pending);
-  const sum = windowSummary([p]).short;
-  assert.deepEqual(sum.map((x) => x.n), [1, 1, 0]);
-});
-
-test('reverse DCF returns the growth a price implies', () => {
-  const g = impliedGrowth(100e9, 4e9, 0.09, 0.03, 10);
-  assert.ok(g > 0 && g < 0.15);
-  assert.equal(impliedGrowth(100e9, -1e9, 0.09, 0.03, 10), null);
+  assert.ok(p.windows['1y'].available && p.windows['3y'].pending);
+  const sum = windowSummary([p]).dividend;
+  assert.deepEqual(sum.map((x) => x.n), [1, 0, 0]);
 });
 
 test('live parsers: FMP special-dividend labels and SEC TTM from year-to-date filings', () => {
@@ -233,66 +211,26 @@ test('free mode: Yahoo chart parser, split handling and inferred specials', asyn
   assert.deepEqual(splitAdjust(adj, [{ date: '2025-06-01', ratio: 4 }]).map((d) => d.amount), [0.5, 0.5, 0.5, 0.5]);
 });
 
-test('a recent late-filing notice keeps a stock out of long-term and dividend picks', () => {
+test('a recent late-filing notice keeps a stock out of dividend picks', () => {
   const ev = [{ publishedAt: '2026-12-04', eventDate: '2026-12-04', type: 'late_filing', title: 'NT 10-Q: notice of late 10-Q filing', verification: 'verified-text', direction: -1 }];
   const snaps = {
-    TSTG: snap('TSTG', { revGrowth: 0.22, opMargin: 0.3, grossMargin: 0.75, marketCap: 60e9, events: ev }),
-    TSTD: snap('TSTD', { revGrowth: 0.08, opMargin: 0.25, grossMargin: 0.6, marketCap: 30e9 }),
+    TSTG: snap('TSTG', { dividends: quarterly(0.8, 10), revGrowth: 0.22, opMargin: 0.3, grossMargin: 0.75, marketCap: 60e9, events: ev }),
+    TSTD: snap('TSTD', { dividends: quarterly(0.8, 10), revGrowth: 0.08, opMargin: 0.25, grossMargin: 0.6, marketCap: 30e9 }),
   };
   const r = computeRankings(snaps, market(), scoring, AS_OF, wl('TSTG', 'TSTD'));
-  assert.equal(r.long.top.ticker, 'TSTD');
-  assert.match(r.details.TSTG.long.reason, /late SEC filing notice/);
-  assert.match(r.long.table.find((x) => x.ticker === 'TSTG').exclusions.join(' '), /financials under review/);
+  assert.equal(r.dividend.top.ticker, 'TSTD');
+  assert.match(r.details.TSTG.dividend.reason, /late SEC filing notice/);
+  assert.match(r.dividend.table.find((x) => x.ticker === 'TSTG').exclusions.join(' '), /financials under review/);
 });
 
-test('market outlook: base rates, FRED parsing and indicator score', async () => {
-  const { baseRates, computeOutlook } = await import('../src/market.js');
-  const { parseFredCsv } = await import('../src/providers/live.js');
-  assert.deepEqual(parseFredCsv('observation_date,VIXCLS\n2026-12-09,18.5\n2026-12-10,.\n'), [{ d: '2026-12-09', v: 18.5 }]);
-  const up = history({ days: 600, start: 100, endPrice: 200 });
-  const br = baseRates(up, 21);
-  assert.ok(br.similar.n > 0 && br.allDays.n >= br.similar.n);
-  assert.match(br.condition, /above its 200-day/);
-  const day = (i) => addDays(AS_OF, -i);
-  const calm = { vix: [{ d: day(1), v: 13 }], curve: [{ d: day(1), v: 1.2 }], hy: [{ d: day(40), v: 3.2 }, { d: day(1), v: 3.0 }] };
-  const scared = { vix: [{ d: day(1), v: 35 }], curve: [{ d: day(1), v: -0.8 }], hy: [{ d: day(40), v: 4.5 }, { d: day(1), v: 6.5 }] };
-  const down = history({ days: 600, start: 200, endPrice: 120 });
-  const good = computeOutlook({ spy: up, macro: calm, snaps: [], cfg: scoring.market, asOf: AS_OF });
-  const bad = computeOutlook({ spy: down, macro: scared, snaps: [], cfg: scoring.market, asOf: AS_OF });
-  assert.equal(good.label, 'Constructive');
-  assert.equal(bad.label, 'Cautious');
-  assert.ok(good.factors.find((f) => f.key === 'breadth').available === false); // no snaps → marked unavailable, not guessed
-});
-
-test('plain-English market summary and analyst stock analytics', async () => {
-  const { computeOutlook } = await import('../src/market.js');
-  const { stockAnalytics, rsi } = await import('../src/analytics.js');
-  const day = (i) => addDays(AS_OF, -i);
-  const bad = computeOutlook({ spy: history({ days: 600, start: 200, endPrice: 120 }), macro: { vix: [{ d: day(1), v: 35 }], curve: [{ d: day(1), v: -0.8 }], hy: [{ d: day(1), v: 6.5 }] }, cfg: scoring.market, asOf: AS_OF });
-  assert.match(bad.simple.level, /Weak|Very weak/);
-  assert.ok(bad.simple.lines.some((l) => /fearful/.test(l.text)));
-  assert.ok(bad.simple.lines.every((l) => !/\p{Extended_Pictographic}/u.test(l.text)), 'no emoji');
-  const s = snap('TSTA', { price: 100, dividends: quarterly(0.5, 6, 0.05), dividendsPaid: 0.4e9 });
-  const a = stockAnalytics(s, history({ days: 400, start: 500, endPrice: 520 }), scoring);
-  assert.ok(a.valuation.pe > 0 && a.valuation.evEbit > 0 && a.valuation.reverseDcf.sensitivity.length === 4);
-  assert.ok(a.price.beta != null && a.price.rsi14 >= 0 && a.price.rsi14 <= 100);
-  assert.equal(a.fundamentals.at(-1).period, 'TTM');
-  assert.ok(a.dividendHistory.length >= 6);
-  assert.equal(rsi([{ c: 1 }, { c: 2 }], 1), 100);
-});
-
-// =============================================================================================
-// Data validation, performance, catalysts and themes (verification list)
-// =============================================================================================
 import os from 'node:os';
 import path from 'node:path';
-const shortCfg = () => scoring.shortTerm;
 
 test('V1. stale prices exclude a stock from every category', () => {
   const old = history({ end: '2026-11-20', days: 300 });
   const snaps = { TSTF: snap('TSTF', { history: old, dividends: quarterly(0.8, 10), dividendsPaid: 0.5e9 }), TSTO: snap('TSTO', { dividends: quarterly(0.8, 10), dividendsPaid: 0.5e9 }) };
-  const r = computeRankings(snaps, market(), { ...scoring, shortTerm: { ...scoring.shortTerm, minScore: 0 }, longTerm: { ...scoring.longTerm, minScore: 0 }, dividend: { ...scoring.dividend, minScore: 0 } }, AS_OF, wl('TSTF', 'TSTO'));
-  for (const cat of ['short', 'long', 'dividend']) {
+  const r = computeRankings(snaps, market(), scoring, AS_OF, wl('TSTF', 'TSTO'));
+  for (const cat of ['dividend']) {
     const row = r[cat].table.find((x) => x.ticker === 'TSTF');
     assert.ok(row.excluded, `${cat}: stale stock excluded`);
     assert.match(row.exclusions.join(' '), /stock prices stale \(last bar 2026-11-20\)/);
@@ -316,10 +254,10 @@ test('V2. stale cash flow hidden by a newer fact: periods are never mixed, and n
   assert.deepEqual(a.values, { revenue: 120, operatingIncome: 24, netIncome: 18, ocf: 17, capex: 5 }, 'every ratio input from FY2025, not TTM revenue with FY cash flow');
   assert.match(a.note, /Fiscal-year fallback/);
   // a fresh price / share count cannot make 2025 financials look current
-  const s = snap('TSTC', { finEnd: '2025-03-31' });
+  const s = snap('TSTC', { dividends: quarterly(0.8, 10), finEnd: '2025-03-31' });
   const r = computeRankings({ TSTC: s }, market(), scoring, AS_OF, wl('TSTC'));
-  assert.ok(r.long.table[0].excluded);
-  assert.match(r.long.table[0].exclusions.join(' '), /fundamentals stale \(period ending 2025-03-31\)/);
+  assert.ok(r.dividend.table[0].excluded);
+  assert.match(r.dividend.table[0].exclusions.join(' '), /payout\/coverage financials stale \(period ending 2025-03-31\)/);
 });
 
 test('V3. live mode without credentials is a configuration error, not a silent demo fallback', async () => {
@@ -365,7 +303,7 @@ test('V5. an empty dividend response (successful answer, no rows) is "no regular
 });
 
 test('V6. an old pick whose entry falls outside the history window keeps its entry and is flagged, never re-based', () => {
-  const legacy = { id: 'long-TSTV-2024-03-01', category: 'long', ticker: 'TSTV', published: '2024-03-01', entryDate: nextTradingDay('2024-03-01'), entryPrice: 42.5, benchmark: { from: nextTradingDay('2024-03-01'), entry: 480 } };
+  const legacy = { id: 'dividend-TSTV-2024-03-01', category: 'dividend', ticker: 'TSTV', published: '2024-03-01', entryDate: nextTradingDay('2024-03-01'), entryPrice: 42.5, benchmark: { from: nextTradingDay('2024-03-01'), entry: 480 } };
   const series = { history: history({ days: 300, start: 60, endPrice: 70 }), dividends: [], dividendStatus: 'ok' };
   const bench = { history: history({ days: 300, start: 550, endPrice: 600 }), dividends: [], dividendStatus: 'ok' };
   assert.ok(series.history[0].d > legacy.entryDate, 'fixture: entry is outside the window');
@@ -376,20 +314,20 @@ test('V6. an old pick whose entry falls outside the history window keeps its ent
   assert.equal(p.entry.status, 'unverified');
   assert.match(p.entry.note, /outside the available price history/);
   // a pick whose entry session has not happened yet stays pending
-  const pend = updatePick(newPick('short', 'TSTV', AS_OF), series, bench, AS_OF);
+  const pend = updatePick(newPick('dividend', 'TSTV', AS_OF), series, bench, AS_OF);
   assert.equal(pend.entry.status, 'pending');
   assert.equal(pend.entry.price ?? null, null);
 });
 
 test('V7. stock/benchmark date mismatch makes a window unavailable instead of comparing different sessions', () => {
-  const published = '2026-11-02';
-  const series = { history: history({ days: 60, start: 100, endPrice: 110 }), dividends: [], dividendStatus: 'ok' };
+  const published = '2025-11-03';
+  const series = { history: history({ days: 330, start: 100, endPrice: 110 }), dividends: [], dividendStatus: 'ok' };
   const entry = nextTradingDay(published);
-  const wEnd = series.history.find((x) => x.d >= addDays(entry, 7)).d;
-  const bench = { history: history({ days: 60, start: 500, endPrice: 510 }).filter((x) => x.d !== wEnd), dividends: [], dividendStatus: 'ok' };
-  const p = updatePick(newPick('short', 'TSTX', published), series, bench, AS_OF);
-  assert.equal(p.windows['1w'].available, false);
-  assert.match(p.windows['1w'].reason, /SPY has no bar on/);
+  const wEnd = series.history.find((x) => x.d >= addDays(entry, 365)).d;
+  const bench = { history: history({ days: 330, start: 500, endPrice: 510 }).filter((x) => x.d !== wEnd), dividends: [], dividendStatus: 'ok' };
+  const p = updatePick(newPick('dividend', 'TSTX', published), series, bench, AS_OF);
+  assert.equal(p.windows['1y'].available, false);
+  assert.match(p.windows['1y'].reason, /SPY has no bar on/);
   assert.equal(p.sinceEntry.end, p.sinceEntry.end && bench.history.at(-1).d);
 });
 
@@ -400,7 +338,7 @@ test('V8. a stock split combined with a dividend: one split-adjusted basis, divi
   const exDate = pre.find((x) => x.d > addDays(entryD, 10)).d;
   const bench = { history: history({ days: 80, start: 500, endPrice: 500 }).map((x) => ({ ...x, c: 500 })), dividends: [], dividendStatus: 'ok' };
   const asOf1 = pre.find((x) => x.d > exDate).d;
-  let p = updatePick(newPick('long', 'TSTS', published), { history: pre.filter((x) => x.d <= asOf1), dividends: [{ exDate, amount: 1, kind: 'regular' }], dividendStatus: 'ok' }, { ...bench, history: bench.history.filter((x) => x.d <= asOf1) }, asOf1);
+  let p = updatePick(newPick('dividend', 'TSTS', published), { history: pre.filter((x) => x.d <= asOf1), dividends: [{ exDate, amount: 1, kind: 'regular' }], dividendStatus: 'ok' }, { ...bench, history: bench.history.filter((x) => x.d <= asOf1) }, asOf1);
   assert.equal(p.entry.price, 200);
   // provider re-bases everything after a 2:1 split: old bars halve, the dividend is restated at $0.50
   const post = pre.map((x) => ({ ...x, c: x.d === AS_OF ? 105 : 100 }));
@@ -412,65 +350,6 @@ test('V8. a stock split combined with a dividend: one split-adjusted basis, divi
 });
 
 const ev = (o) => ({ id: o.id || o.title, title: o.title || o.type, sources: [{ label: 'fixture', url: o.url || null }], ...o });
-
-test('V9. an unconfirmed earnings date within 21 days is "Estimated" and earns only partial catalyst credit', () => {
-  const est = ev({ type: 'earnings_date', publishedAt: '2026-11-01', eventDate: addDays(AS_OF, 10), verification: 'estimated', title: 'Next earnings (provider estimate)' });
-  const conf = { ...est, verification: 'confirmed', title: 'Company announces results date' };
-  const r1 = computeRankings({ TSTU: snap('TSTU', { events: [est] }) }, market(), scoring, AS_OF, wl('TSTU'));
-  const r2 = computeRankings({ TSTU: snap('TSTU', { events: [conf] }) }, market(), scoring, AS_OF, wl('TSTU'));
-  const c1 = r1.details.TSTU.short.factors.find((f) => f.key === 'catalyst'), c2 = r2.details.TSTU.short.factors.find((f) => f.key === 'catalyst');
-  assert.equal(c1.points, round2(shortCfg().rules.catalyst.estimated * shortCfg().weights.catalyst));
-  assert.equal(c2.points, shortCfg().weights.catalyst);
-  assert.equal(r1.details.TSTU.short.metrics.nextCatalyst.kind, 'estimated');
-});
-const round2 = (x) => Math.round(x * 100) / 100;
-
-test('V10. duplicate 8-K coverage (filing + press release + news) counts as one event', async () => {
-  const { dedupeEvents, scoreCatalysts } = await import('../src/catalysts.js');
-  const base = { type: 'major_contract', direction: 1, material: true, verification: 'verified-text', eventDate: '2026-12-01' };
-  const evs = dedupeEvents([
-    ev({ ...base, publishedAt: '2026-12-01', title: '8-K Item 1.01 supply agreement', url: 'https://sec.gov/a' }),
-    ev({ ...base, publishedAt: '2026-12-01', title: 'Press release: multi-year award', url: 'https://ir.example.com/b' }),
-    ev({ ...base, publishedAt: '2026-12-02', title: 'News: company wins contract', url: 'https://news.example.com/c', verification: 'possible', direction: null }),
-  ]);
-  assert.equal(evs.length, 1);
-  assert.equal(evs[0].sources.length, 3);
-  assert.equal(evs[0].duplicates, 2);
-  const one = scoreCatalysts(evs, AS_OF, shortCfg()), single = scoreCatalysts([evs[0]], AS_OF, shortCfg());
-  assert.equal(one.devFraction, single.devFraction);
-});
-
-test('V11. a catalyst published after the ranking cutoff is ignored for scoring and "What changed?"', () => {
-  const late = ev({ type: 'guidance_raised', publishedAt: addDays(AS_OF, 1), eventDate: addDays(AS_OF, 1), verification: 'verified-text', direction: 1, title: 'Raised outlook (tomorrow)' });
-  const r = computeRankings({ TSTL: snap('TSTL', { events: [late] }) }, market(), scoring, AS_OF, wl('TSTL'));
-  const f = r.details.TSTL.short.factors;
-  assert.equal(f.find((x) => x.key === 'developments').points, 0);
-  assert.equal(f.find((x) => x.key === 'catalyst').details.afterCutoff.length, 1);
-  const base = computeRankings({ TSTL: snap('TSTL') }, market(), scoring, AS_OF, wl('TSTL'));
-  const { details: d1, ...p } = base; const { details: d2, ...n } = r;
-  const ch = diffRankings(p, n, { TSTL: snap('TSTL', { events: [late] }) }, '2026-12-09', d2, AS_OF);
-  assert.ok(!ch.some((c) => c.events?.some((e) => e.title === late.title)));
-});
-
-test('V12. a theme citing the same event twice does not reach two independent sources', async () => {
-  const { scoreTheme, dedupeEvidence } = await import('../src/scoring/themes.js');
-  const item = { type: 'adoption', metric: 'Battery capacity added', value: 10, unit: 'GW', date: '2026-08-07', eventKey: 'eia-2026', primary: true };
-  const t = { id: 'tst', name: 'Test theme', risks: [], evidence: [
-    { ...item, publisher: 'U.S. Energy Information Administration', url: 'https://eia.gov/x' },
-    { ...item, publisher: 'Trade Press', url: 'https://news.example.com/eia-report' }, // reprint of the same EIA release
-  ] };
-  const d = dedupeEvidence(t.evidence);
-  assert.equal(d.events.length, 1);
-  assert.equal(d.independent, 1);
-  const r = scoreTheme(t, scoring.themes, AS_OF);
-  assert.equal(r.qualifies, false);
-  assert.match(r.reason, /independent primary sources \(has 1\)/);
-  // a second, genuinely independent event qualifies the evidence check
-  const r2 = scoreTheme({ ...t, evidence: [...t.evidence, { ...item, eventKey: 'bnef-2025', publisher: 'BloombergNEF', url: 'https://about.bnef.com/x', type: 'falling_costs', metric: 'Pack price', value: 70, unit: 'USD per kWh' }] }, scoring.themes, AS_OF);
-  assert.equal(r2.independentSources, 2);
-  // evidence without a date / unit / URL is rejected
-  assert.equal(dedupeEvidence([{ ...item, publisher: 'X', url: 'https://x', date: null }]).rejected.length, 1);
-});
 
 test('V13. a failed input refresh keeps the last good data with its original date, flagged as retained', () => {
   const prev = snap('TSTR');
@@ -546,7 +425,7 @@ test('V17. when dividend providers fail, dividends declared in the company\'s fi
   const r = computeRankings({ TSTD: s }, market(), scoring, AS_OF, wl('TSTD'));
   assert.ok(!r.dividend.table[0].excluded);
   assert.ok(r.details.TSTD.dividend.flags.some((x) => /verified from the company's filings/.test(x.text)));
-  const pk = updatePick(newPick('dividend', 'TSTD', '2026-11-02'), { history: history({ days: 60 }), dividends: [{ exDate: '2026-11-20', amount: 0.53, kind: 'regular', approxDate: true }], dividendStatus: 'ok' }, { history: history({ days: 60, start: 500 }), dividends: [], dividendStatus: 'ok' }, AS_OF);
+  const pk = updatePick(newPick('dividend', 'TSTD', '2026-11-02'), { history: history({ days: 60 }), dividends: [{ exDate: '2026-11-20', amount: 0.53, kind: 'regular', approxDate: true }], dividendStatus: 'ok' }, { history: history({ days: 330, start: 500 }), dividends: [], dividendStatus: 'ok' }, AS_OF);
   assert.equal(Object.keys(pk.dividends).length, 0);
 });
 
@@ -568,9 +447,23 @@ test('V19. a non-payer is confirmed from filings when providers are blank, but n
   assert.equal(filingsShowNoDividend({ quarterlyDps: [], dpsHistory: [], fields: { revenue: { status: 'missing' } } }, AS_OF), false);
 });
 
-test('V18. when FMP and Nasdaq fail, Yahoo dividend events are used and labeled', async () => {
+test('V20. when FMP and Nasdaq fail, Yahoo dividend events are used and labeled', async () => {
   const { dividendHistory } = await import('../src/providers/live.js');
   const ychart = { chart: { result: [{ timestamp: [], indicators: { quote: [{}] }, events: { dividends: { a: { date: 1735689600, amount: 1.41 }, b: { date: 1743465600, amount: 1.41 } } } }] } };
   const d = await withFetch((u) => (u.includes('yahoo') ? resp(200, ychart) : resp(429, {})), () => dividendHistory('TSTY'));
   assert.equal(d.status, 'ok'); assert.equal(d.source, 'yahoo'); assert.equal(d.dividends.length, 2); assert.match(d.note, /Yahoo/);
+});
+import { withCapex, mergeCompanyFacts } from '../src/providers/live.js';
+test('core figures stand when capex is not reported; capex stays unknown, never zero', () => {
+  const core = { status: 'ok', end: '2026-09-30', values: { revenue: 100, operatingIncome: 20, netIncome: 15, ocf: 25 } };
+  const none = withCapex(core, { status: 'missing' });
+  assert.equal(none.status, 'ok'); assert.equal(none.values.capex, null); assert.match(none.note, /not computed/);
+  const some = withCapex(core, { status: 'ok', ttmEnd: '2026-09-30', ttm: 7 });
+  assert.equal(some.values.capex, 7);
+});
+test('a reorganized registrant keeps its own facts and gains the predecessor\'s earlier periods', () => {
+  const cur = { entityName: 'New', facts: { 'us-gaap': { Revenues: { units: { USD: [{ start: '2026-01-01', end: '2026-09-30', val: 3, form: '10-Q' }] } } } } };
+  const old = { entityName: 'Old', facts: { 'us-gaap': { Revenues: { units: { USD: [{ start: '2025-01-01', end: '2025-12-31', val: 4, form: '10-K' }, { start: '2026-01-01', end: '2026-09-30', val: 99, form: '10-Q' }] } } } } };
+  const m = mergeCompanyFacts(cur, old).facts['us-gaap'].Revenues.units.USD;
+  assert.equal(m.length, 2); assert.equal(m.find((x) => x.end === '2026-09-30').val, 3);
 });

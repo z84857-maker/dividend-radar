@@ -1,0 +1,18 @@
+{
+  "name": "dividend-radar",
+  "version": "0.1.0",
+  "description": "Transparent-rules U.S. stock research dashboard: short-term, long-term, emerging-theme and dividend rankings with AI-written explanations.",
+  "type": "module",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node src/server.js",
+    "refresh": "node scripts/refresh.js daily",
+    "refresh:themes": "node scripts/refresh.js themes",
+    "refresh:all": "node scripts/refresh.js all",
+    "demo:advance": "node scripts/refresh.js advance",
+    "reset": "node scripts/refresh.js reset",
+    "test": "node --test test/*.test.js"
+  },
+  "license": "MIT"
+}

@@ -169,7 +169,7 @@ export function demoSnapshot(entry, asOf, ctx) {
   const ttmEnd = lastQuarterEnd(asOf);
 
   return {
-    ticker: t, name: entry.name || t, sector: entry.sector, industry: entry.industry, type: entry.type || 'operating', peers: entry.peers || [],
+    ticker: t, name: entry.name || t, sector: entry.sector, industry: entry.industry, type: entry.type || 'operating',
     demo: true, asOf, fetchedAt,
     price: { last: last.c, date: last.d, history: hist },
     marketCap, sharesOut: shares,
@@ -200,28 +200,4 @@ export function demoSeries(t, asOf, ctx) {
   const hist = priceSeries(t, asOf, script, ctx.dayDates);
   const divs = t === 'SPY' ? dividendsFor('SPY', ARCH.SPY, hist, asOf, [], {}) : [];
   return { status: 'ok', history: hist, dividends: divs, dividendStatus: 'ok', source: 'Synthetic demo data', fetchedAt: new Date().toISOString() };
-}
-
-/** Synthetic theme evidence — every item is labeled DEMO and links to a real SEC full-text search for the theme keywords. */
-export function demoThemeEvidence(theme, asOf) {
-  const r = rng(`theme:${theme.id}`);
-  const q = encodeURIComponent(theme.keywords[0].replaceAll('"', ''));
-  const url = `https://efts.sec.gov/LATEST/search-index?q=${q}`;
-  const ui = `https://www.sec.gov/edgar/search/#/q=${encodeURIComponent(theme.keywords[0])}`;
-  const types = ['contracts', 'customer_spending', 'adoption', 'investment', 'falling_costs'];
-  const n = 2 + Math.floor(r() * 4);
-  const evidence = [...Array(n)].map((_, i) => ({ type: types[(i + Math.floor(r() * 5)) % 5], date: addDays(asOf, -Math.floor(r() * 500)), title: `DEMO placeholder — ${types[i % 5].replace('_', ' ')} evidence (replace with a sourced item)`, url: ui, demo: true }));
-  const y = Number(asOf.slice(0, 4));
-  const base = 40 + r() * 200, g = 0.05 + r() * 0.5;
-  const byYear = { [y - 3]: Math.round(base), [y - 2]: Math.round(base * (1 + g)), [y - 1]: Math.round(base * (1 + g) ** 2) };
-  const totals = { [y - 3]: 7000, [y - 2]: 7100, [y - 1]: 7050 };
-  const share = Object.fromEntries(Object.keys(byYear).map((k) => [k, byYear[k] / totals[k]]));
-  return { evidence, filingMentions: { status: 'ok', byYear, totals, share, url: ui, apiUrl: url, demo: true } };
-}
-
-/** Synthetic macro series for demo mode (labeled demo in the UI). */
-export function demoMacro(asOf) {
-  const r = rng(`macro:${asOf.slice(0, 7)}`);
-  const mk = (base, vol) => { const out = []; let v = base; for (let i = 120; i >= 0; i--) { v = Math.max(0.1, v + r.normal() * vol); out.push({ d: addDays(asOf, -i), v: round(v, 2) }); } return out; };
-  return { vix: mk(17, 0.6), curve: mk(0.4, 0.03), hy: mk(3.4, 0.04), source: { label: 'Synthetic demo macro data', url: null }, demo: true };
 }
