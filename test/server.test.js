@@ -45,7 +45,14 @@ test('demo refresh and legacy files expose only dividend features', { timeout: 1
   assert.ok(stock.snapshot.dividends.length);
   assert.equal(stock.dividend.score, ranking.top.score);
   for (const key of ['analytics', 'short', 'long', 'themes']) assert.ok(!(key in stock));
-  for (const route of ['/api/valuation', '/api/valuation/LMT', '/lib/model.js', '/exports/report.xlsx',
+  assert.equal((await get('valuation')).selected, 'LMT');
+  const model = await get('valuation/LMT?wacc=0.08');
+  assert.equal(model.price, 610.34);
+  assert.equal(model.assumptions.wacc, 0.08);
+  assert.equal(model.snapshot.kind, 'real-sec-snapshot');
+  for (const query of ['wacc=', 'wacc=0.02', 'margin=bad', 'price=1', 'growth=0&growth=1'])
+    assert.equal((await fetch(base + '/api/valuation/LMT?' + query)).status, 400, query);
+  for (const route of ['/api/valuation/UNKNOWN', '/lib/model.js', '/exports/report.xlsx',
     '/valuation.js', '/parked/package.json', ...['short', 'long', 'market', 'themes'].map(k => '/api/rankings/' + k)]) {
     assert.equal((await fetch(base + route)).status, 404, route);
   }

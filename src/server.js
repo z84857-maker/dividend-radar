@@ -1,5 +1,6 @@
 // Dividend Radar HTTP server: JSON API + static dashboard + in-process scheduler. Zero dependencies.
 import './env.js';
+import { coverage, valuation } from './valuation.js';
 import { logRequests } from './net.js';
 import { classifySpecials } from './dividends.js';
 import http from 'node:http';
@@ -74,6 +75,20 @@ async function api(req, res, url) {
     });
   }
   if (p === '/api/rankings/dividend') return ok(res, st.rankings.dividend || null);
+
+  if (p === '/api/valuation') return ok(res, coverage);
+  if (p === '/api/valuation/' + coverage.selected) {
+    const overrides = Object.create(null);
+    for (const [key, raw] of url.searchParams) {
+      if (Object.hasOwn(overrides, key) || !raw.trim()) return ok(res, { error: 'Supply one number per assumption.' }, 400);
+      overrides[key] = Number(raw);
+    }
+    try { return ok(res, valuation(overrides)); }
+    catch (error) {
+      if (error instanceof RangeError) return ok(res, { error: error.message }, 400);
+      throw error;
+    }
+  }
 
   const sm = p.match(/^\/api\/stock\/([A-Z0-9.\-]{1,10})$/i);
   if (sm) {
