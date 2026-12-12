@@ -354,9 +354,11 @@ test('V4. a rate-limited dividend endpoint is reported as rate_limited and block
   assert.equal(r.dividend.top, null);
 });
 
+const YAHOO_NO_DIVS = { chart: { result: [{ timestamp: [], indicators: { quote: [{}] }, events: {} }] } };
+
 test('V5. an empty dividend response (successful answer, no rows) is "no regular dividend"', async () => {
   const { dividendHistory } = await import('../src/providers/live.js');
-  const d = await withFetch(() => resp(200, { data: { dividends: { rows: [] } } }), () => dividendHistory('TSTE'));
+  const d = await withFetch((u) => (u.includes('yahoo') ? resp(200, YAHOO_NO_DIVS) : resp(200, { data: { dividends: { rows: [] } } })), () => dividendHistory('TSTE'));
   assert.equal(d.status, 'empty');
   const r = computeRankings({ TSTE: snap('TSTE', { dividends: [] }) }, market(), scoring, AS_OF, wl('TSTE'));
   assert.ok(r.dividend.nonPayers.some((x) => x.ticker === 'TSTE'));
@@ -524,9 +526,9 @@ test('V16. a blank Nasdaq dividend page (every field N/A) is invalid, not "no di
   const nonPayer = { data: { dividendHeaderValues: [{ label: 'Ex-Dividend Date', value: 'N/A' }, { label: 'P/E Ratio', value: '48.20' }], dividends: { rows: null } } };
   assert.equal(nasdaqBlankDividends(blank), true);
   assert.equal(nasdaqBlankDividends(nonPayer), false);
-  const a = await withFetch(() => resp(200, blank), () => dividendHistory('TSTB'));
+  const a = await withFetch((u) => (u.includes('yahoo') ? resp(200, YAHOO_NO_DIVS) : resp(200, blank)), () => dividendHistory('TSTB'));
   assert.equal(a.status, 'invalid');
-  const b = await withFetch(() => resp(200, nonPayer), () => dividendHistory('TSTN'));
+  const b = await withFetch((u) => (u.includes('yahoo') ? resp(200, YAHOO_NO_DIVS) : resp(200, nonPayer)), () => dividendHistory('TSTN'));
   assert.equal(b.status, 'empty');
 });
 
@@ -564,4 +566,11 @@ test('V19. a non-payer is confirmed from filings when providers are blank, but n
   assert.equal(filingsShowNoDividend({ quarterlyDps: [], dpsHistory: [], fields: { revenue: ok, dividendsPaid: { status: 'ok', byEnd: { '2026-06-30': 5e8 } } } }, AS_OF), false);
   assert.equal(filingsShowNoDividend({ quarterlyDps: [{ end: '2026-09-30', dps: 0.5 }], dpsHistory: [], fields: { revenue: ok } }, AS_OF), false);
   assert.equal(filingsShowNoDividend({ quarterlyDps: [], dpsHistory: [], fields: { revenue: { status: 'missing' } } }, AS_OF), false);
+});
+
+test('V18. when FMP and Nasdaq fail, Yahoo dividend events are used and labeled', async () => {
+  const { dividendHistory } = await import('../src/providers/live.js');
+  const ychart = { chart: { result: [{ timestamp: [], indicators: { quote: [{}] }, events: { dividends: { a: { date: 1735689600, amount: 1.41 }, b: { date: 1743465600, amount: 1.41 } } } }] } };
+  const d = await withFetch((u) => (u.includes('yahoo') ? resp(200, ychart) : resp(429, {})), () => dividendHistory('TSTY'));
+  assert.equal(d.status, 'ok'); assert.equal(d.source, 'yahoo'); assert.equal(d.dividends.length, 2); assert.match(d.note, /Yahoo/);
 });

@@ -106,6 +106,15 @@ export async function dividendHistory(ticker, { etf = false } = {}) {
     firstEmpty ||= { source: 'nasdaq', fetchedAt: n.fetchedAt };
     attempts.push('Nasdaq: empty');
   } else attempts.push(`Nasdaq: ${n.status}${n.error ? ` (${n.error})` : ''}`);
+  // third source: Yahoo's chart feed carries dividend events (same request as the price fallback, so usually cached)
+  const y = await yahooGet(ticker.replace('.', '-'), new Date().toISOString().slice(0, 10));
+  if (y.status === STATUS.OK) {
+    let rows = [];
+    try { rows = parseChart(y.data).dividends.map((d) => ({ exDate: d.exDate, payDate: null, amount: d.amount, kind: d.kind || 'regular', label: d.kind === 'special' ? 'likely special (Yahoo does not label specials)' : null })); } catch { rows = []; }
+    if (rows.length) return { status: STATUS.OK, dividends: rows, source: 'yahoo', fetchedAt: y.fetchedAt, note: [y.cacheNote, 'Yahoo Finance dividend events (unofficial; used because FMP and Nasdaq did not answer)'].filter(Boolean).join(' · '), attempts: [...attempts, 'Yahoo: ok'] };
+    firstEmpty ||= { source: 'yahoo', fetchedAt: y.fetchedAt };
+    attempts.push('Yahoo: empty');
+  } else attempts.push(`Yahoo: ${y.status}${y.error ? ` (${y.error})` : ''}`);
   if (attempts.every((a) => /empty/.test(a))) return { status: STATUS.EMPTY, dividends: [], source: firstEmpty?.source, fetchedAt: firstEmpty?.fetchedAt, note: 'Providers answered successfully with no dividend records', attempts };
   // a mix of empty and failed answers cannot confirm "no dividend"
   const status = attempts.some((a) => /rate_limited/.test(a)) ? STATUS.RATE_LIMITED : attempts.some((a) => /invalid/.test(a)) ? STATUS.INVALID : STATUS.UNAVAILABLE;
@@ -469,7 +478,8 @@ export async function liveSnapshot(entry, asOf) {
   const sources = [];
   const SRC = { fmp: { label: 'FMP daily prices', url: `https://financialmodelingprep.com/financial-summary/${t}` }, nasdaq: { label: 'Nasdaq.com daily prices (unofficial)', url: `https://www.nasdaq.com/market-activity/stocks/${t.toLowerCase()}/historical` }, yahoo: { label: 'Yahoo Finance daily prices (unofficial)', url: `https://finance.yahoo.com/quote/${t}/history` } };
   if (px.source) sources.push({ ...SRC[px.source], asOf: last?.d, fetchedAt: px.fetchedAt });
-  if (dv.source) sources.push({ label: `${dv.source === 'fmp' ? 'FMP' : 'Nasdaq.com'} dividend records`, url: dv.source === 'fmp' ? `https://financialmodelingprep.com/financial-summary/${t}` : `https://www.nasdaq.com/market-activity/stocks/${t.toLowerCase()}/dividend-history`, asOf: inputs.dividends.observedAt, fetchedAt: dv.fetchedAt });
+  const DIVSRC = { fmp: ['FMP', `https://financialmodelingprep.com/financial-summary/${t}`], nasdaq: ['Nasdaq.com', `https://www.nasdaq.com/market-activity/stocks/${t.toLowerCase()}/dividend-history`], yahoo: ['Yahoo Finance (unofficial)', `https://finance.yahoo.com/quote/${t}/history?filter=div`] };
+  if (dv.source) sources.push({ label: `${DIVSRC[dv.source]?.[0] || dv.source} dividend records`, url: DIVSRC[dv.source]?.[1] || null, asOf: inputs.dividends.observedAt, fetchedAt: dv.fetchedAt });
   if (sec.source) sources.push({ ...sec.source, asOf: financials?.ttmEnd });
   for (const s of cat.sources || []) sources.push(s);
   return {
