@@ -1,6 +1,6 @@
 // Build a read-only GitHub Pages site from the running dividend API.
 // Require a fresh output directory so old or unrelated files cannot be published.
-import { mkdirSync, writeFileSync, readFileSync, copyFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync, readFileSync, copyFileSync, cpSync } from 'node:fs';
 import '../src/env.js';
 import { websiteUpdates } from '../src/website.js';
 import { staticIndexHtml } from '../src/static-site.js';
@@ -51,5 +51,7 @@ for (const ticker of tickers) await publish('stock/' + ticker, !current.has(tick
 
 const assets = {};
 for (const asset of ['app.js', 'styles.css']) { copyFileSync(join('public', asset), join(out, asset)); assets[asset] = readFileSync(join(out, asset)); }
+// Self-hosted Epilogue (OFL) that styles.css loads.
+cpSync(join('public', 'fonts'), join(out, 'fonts'), { recursive: true });
 writeFileSync(join(out, 'index.html'), staticIndexHtml(readFileSync('public/index.html', 'utf8'), assets));
 writeFileSync(join(out, '.nojekyll'), '');

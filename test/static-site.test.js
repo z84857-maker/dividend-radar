@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, existsSync } from 'node:fs';
 import { staticIndexHtml } from '../src/static-site.js';
 
 const source = readFileSync('public/index.html', 'utf8');
@@ -48,4 +48,12 @@ test('sticky header leaves room above scrolled-to headings', () => {
   const sticky = css.match(/@media \(min-width: 900px\) \{([^\n]*)\}/)?.[1] || '';
   assert.match(sticky, /position:\s*sticky/);
   assert.match(sticky, /html\s*\{[^}]*scroll-padding-top:\s*calc\(var\(--header-h/);
+});
+
+// styles.css loads self-hosted Epilogue from fonts/, so the Pages build must publish that folder.
+test('static site publishes the self-hosted fonts the stylesheet loads', () => {
+  const builder = readFileSync('scripts/build-website.js', 'utf8');
+  for (const [, file] of css.matchAll(/url\("fonts\/([^"]+)"\)/g)) assert.ok(existsSync(`public/fonts/${file}`), file);
+  assert.ok(existsSync('public/fonts/OFL.txt'));
+  assert.match(builder, /cpSync\(join\('public', 'fonts'\), join\(out, 'fonts'\)/);
 });
