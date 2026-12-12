@@ -26,9 +26,9 @@ const secThrottle = async () => { const w = 120 - (Date.now() - secLast); if (w 
 export const secGet = (url, ttlHours = 20, extra = {}) => fetchStatus(url, { headers: { 'User-Agent': process.env.SEC_USER_AGENT || '', Accept: 'application/json' }, ttlHours, maxStaleHours: Math.max(ttlHours * 3, 48), throttle: secThrottle, label: 'SEC', ...extra });
 
 const fmpValidate = (j) => (j && !Array.isArray(j) && j['Error Message'] ? j['Error Message'] : true);
-export function fmpGet(endpoint, params = {}, ttlHours = 12) {
+export function fmpGet(endpoint, params = {}, ttlHours = 12, maxStaleHours = 30) {
   const qs = new URLSearchParams({ ...params, apikey: process.env.FMP_API_KEY || '' });
-  return fetchStatus(`${FMP}/${endpoint}?${qs}`, { cacheKey: `fmp_${endpoint}_${JSON.stringify(params)}`, ttlHours, maxStaleHours: 30, validate: fmpValidate, label: `FMP ${endpoint}` });
+  return fetchStatus(`${FMP}/${endpoint}?${qs}`, { cacheKey: `fmp_${endpoint}_${JSON.stringify(params)}`, ttlHours, maxStaleHours, validate: fmpValidate, label: `FMP ${endpoint}` });
 }
 /** Nasdaq sometimes answers a throttled request with a blank page (every field "N/A", no rows). That is not
  *  "no dividends": a real non-payer still shows its other quote fields (e.g. P/E). Exported for tests. */
@@ -39,9 +39,9 @@ export function nasdaqBlankDividends(j) {
   return vals.length > 0 && vals.every((v) => v == null || v === 'N/A' || v === '');
 }
 const nasdaqValidate = (j) => (!j?.data ? j?.status?.bCodeMessage?.[0]?.errorMessage || 'no data object' : nasdaqBlankDividends(j) ? 'blank response (every field N/A) — likely throttled' : true);
-const nasdaqGet = (pathq, ttlHours = 10) => fetchStatus(`https://api.nasdaq.com/api/quote/${pathq}`, {
+const nasdaqGet = (pathq, ttlHours = 10, maxStaleHours = 30) => fetchStatus(`https://api.nasdaq.com/api/quote/${pathq}`, {
   headers: { 'User-Agent': BROWSER_UA, Accept: 'application/json, text/plain, */*', Origin: 'https://www.nasdaq.com', Referer: 'https://www.nasdaq.com/' },
-  cacheKey: `nasdaq_${pathq}`, ttlHours, maxStaleHours: 30, validate: nasdaqValidate, label: 'Nasdaq',
+  cacheKey: `nasdaq_${pathq}`, ttlHours, maxStaleHours, validate: nasdaqValidate, label: 'Nasdaq',
 });
 const yahooGet = (sym, asOf) => fetchStatus(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(sym)}?period1=${Math.floor(new Date(addDays(asOf, -365 * 26)).getTime() / 1000)}&period2=${Math.floor(new Date(addDays(asOf, 1)).getTime() / 1000)}&interval=1d&events=div%2Csplit`, {
   headers: { 'User-Agent': BROWSER_UA }, cacheKey: `yahoo_${sym}_${asOf}`, ttlHours: 12, maxStaleHours: 30, retries: 1, validate: (j) => (j?.chart?.result?.[0] ? true : 'no chart result'), label: 'Yahoo',
@@ -87,11 +87,14 @@ export async function priceHistory(ticker, asOf, { etf = false, days = 560 } = {
  * Regular-dividend history through the provider chain. An empty response is reported as 'empty' (the provider says the
  * company pays nothing); a failure is reported as its failure status. Exported for tests.
  */
+const DIV_TTL_H = 72, DIV_STALE_H = 24 * 45;
 export async function dividendHistory(ticker, { etf = false } = {}) {
   const attempts = [];
   let firstEmpty = null;
   if (useFmp()) {
-    const r = await fmpGet('dividends', { symbol: ticker }, 12);
+    // dividend records change a few times a year: reuse an answer for 3 days, and when every source is down,
+    // fall back to the last good answer for up to 45 days (stated in the note) rather than show nothing
+    const r = await fmpGet('dividends', { symbol: ticker }, DIV_TTL_H, DIV_STALE_H);
     if (r.status === STATUS.OK) {
       const rows = normalizeDividends(Array.isArray(r.data) ? r.data : []);
       if (rows.length) return { status: STATUS.OK, dividends: rows, source: 'fmp', fetchedAt: r.fetchedAt, note: r.cacheNote || null, attempts: ['FMP: ok'] };
@@ -99,7 +102,7 @@ export async function dividendHistory(ticker, { etf = false } = {}) {
       attempts.push('FMP: empty');
     } else attempts.push(`FMP: ${r.status}${r.error ? ` (${r.error})` : ''}`);
   }
-  const n = await nasdaqGet(`${encodeURIComponent(ticker)}/dividends?assetclass=${etf ? 'etf' : 'stocks'}`, 24);
+  const n = await nasdaqGet(`${encodeURIComponent(ticker)}/dividends?assetclass=${etf ? 'etf' : 'stocks'}`, DIV_TTL_H, DIV_STALE_H);
   if (n.status === STATUS.OK) {
     const rows = parseNasdaqDividends(n.data);
     if (rows.length) return { status: STATUS.OK, dividends: rows, source: 'nasdaq', fetchedAt: n.fetchedAt, note: n.cacheNote || null, attempts: [...attempts, 'Nasdaq: ok'] };
