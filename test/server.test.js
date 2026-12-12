@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,6 +52,16 @@ test('demo refresh and legacy files expose only dividend features', { timeout: 1
   assert.equal((await post('refresh', { scope: 'themes' })).status, 400);
   assert.equal((await post('weights', { category: 'longTerm', reset: true })).status, 400);
   assert.equal((await fetch(base + '/api/stock/UNKNOWN')).status, 404);
+  await t.test('read-only website exports dividend pages and ticker data only', () => {
+    const out = join(dir, 'site');
+    execFileSync(process.execPath, ['scripts/build-website.js', base, out], { env: { DATA_MODE: 'demo' } });
+    assert.match(readFileSync(join(out, 'index.html'), 'utf8'), /data-static/);
+    const read = name => JSON.parse(readFileSync(join(out, 'api', name + '.json')));
+    assert.deepEqual(read('rankings/dividend'), ranking);
+    assert.deepEqual(read('stock/' + ranking.top.ticker), stock);
+    for (const page of ['state', 'changes', 'picks', 'sources', 'config']) assert.ok(read(page));
+    assert.throws(() => read('valuation'), { code: 'ENOENT' });
+  });
   const snapshots = join(dir, 'demo', 'snapshots.json');
   const saved = readFileSync(snapshots, 'utf8');
   const fixture = JSON.parse(saved);

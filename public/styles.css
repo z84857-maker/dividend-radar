@@ -340,3 +340,6 @@ details > summary::-webkit-details-marker { display: none; }
 details > summary::before { content: ""; width: 0; height: 0; border-block: 4px solid transparent; border-inline-start: 6px solid currentColor; margin-right: 4px; transition: transform .15s ease-out; }
 details[open] > summary::before { transform: rotate(90deg); }
 @media (prefers-reduced-motion: reduce) { details > summary::before { transition: none; } }
+
+/* GitHub Pages publishes a read-only copy of the dividend dashboard. */
+[data-static] :is(#refresh-btn, [aria-labelledby="add-h"], [data-rm], .weights .actions) { display: none; }

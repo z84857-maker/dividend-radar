@@ -22,7 +22,7 @@ The baseline is `c172493`. KEEP denotes active behavior. PARK denotes the origin
 | PARK | Former stock analyst panels, cross-category changes and performance windows | Price charts, trading events, analyst ratios, themes and non-dividend picks distract from payment history. |
 | PARK | `#/valuation`, `#/valuation/:ticker`, `/valuation.js`, `/lib/model.js` | DCF, reverse DCF, peer analysis, sensitivities, earnings quality, acquisition cases and verification reports use separate models. |
 | PARK | GET `/api/valuation`, GET `/api/valuation/:ticker`, POST `/api/valuation/:ticker/refresh` | Subject selection, bundle building, analysis and automatic rebuilds serve valuation only. |
-| PARK | `/exports/*`, `/static.js` and static JSON mirror | Spreadsheet, audit, pitch and snapshot downloads bypass the dividend dashboard. Existing files stay in place. |
+| PARK | `/exports/*`, `/static.js` and former multi-feature mirror | Spreadsheet, audit, pitch and snapshot downloads bypass the dividend dashboard. Existing files stay in place. |
 
 ## Execution and supporting code
 
@@ -45,3 +45,5 @@ The baseline is `c172493`. KEEP denotes active behavior. PARK denotes the origin
 | PARK | `scripts/verify_valuation.py` | Independently recalculates valuation results. |
 | PARK | `scripts/export_pitch.cjs` | Generates the acquisition presentation. |
 | PARK | `scripts/export_site.mjs` | Publishes the former multi-feature static snapshot. |
+| KEEP | `Start Demo.command` | Opens the same dashboard with isolated synthetic data. |
+| KEEP | `.github/workflows/website.yml`, `scripts/build-website.js` | Publish the read-only dividend dashboard and its JSON data after the daily refresh. |

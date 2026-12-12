@@ -1,6 +1,7 @@
 // Dividend Radar dashboard — vanilla JS, hash routing, renders JSON from the local API.
 // Presentation only: every number shown here comes from the API; this file never re-scores or re-derives financial results.
 const $ = (s) => document.querySelector(s);
+const readOnly = document.documentElement?.hasAttribute('data-static');
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ok = Number.isFinite;
@@ -21,7 +22,7 @@ class ApiError extends Error { constructor(msg, status, body) { super(msg); this
 async function get(u) {
   const requestPage = seq;
   let r;
-  try { r = await fetch(u); } catch { throw new ApiError('Could not reach the Dividend Radar server. Check that it is still running.', 0); }
+  try { r = await fetch(readOnly ? '.' + u + '.json' : u); } catch { throw new ApiError('Could not reach the Dividend Radar server. Check that it is still running.', 0); }
   const body = await r.json().catch(() => null);
   if (requestPage !== seq) throw new Error('Navigation changed');
   if (!r.ok) throw new ApiError(body?.error || `The server answered ${r.status}.`, r.status, body);
@@ -29,6 +30,7 @@ async function get(u) {
   return body;
 }
 async function post(u, b) {
+  if (readOnly) return { error: 'This website is read-only.' };
   try {
     const r = await fetch(u, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) });
     const result = await r.json().catch(() => null);
@@ -50,6 +52,7 @@ async function loadStatus() {
     `<span>Prices as of <b>${fmtDate(L?.asOf)}</b></span>`,
     L ? `<span>Updated ${fmtStamp(L.at)}</span>` : '<span>Not refreshed yet</span>',
     ...(STATE.staleness || []).map((x) => `<span class="warn">${esc(x)}</span>`),
+    readOnly ? '<span>Read-only snapshot</span>' : '',
     STATE.busy ? '<span class="warn">Refreshing…</span>' : '',
   ].join('');
 }
@@ -165,7 +168,7 @@ async function viewDividends() {
     + `<div style="height:18px"></div>` + coverage(r)
     + (r?.top
       ? `<section aria-label="Top picks"><div class="picks">${[r.top, ...(r.runnersUp || [])].map((x, i) => card(x, i)).join('')}</div></section>`
-      : stateBox('No qualifying pick', `<p>No company currently meets the minimum score with complete data.</p><p class="muted small">${esc(r?.noPick || 'Press Refresh to build rankings.')}</p>`, '<a class="btn ghost" href="#/sources">Check data sources</a><a class="btn ghost" href="#/watchlist">Edit watchlist</a>'))
+      : stateBox('No qualifying pick', `<p>No company currently meets the minimum score with complete data.</p><p class="muted small">${esc(r?.noPick || 'Press Refresh to build rankings.')}</p>`, `<a class="btn ghost" href="#/sources">Check data sources</a><a class="btn ghost" href="#/watchlist">${readOnly ? 'View' : 'Edit'} watchlist</a>`))
     + rankingTable(r)
     + (notRanked.length ? `<p class="muted small" style="margin-top:14px">Not ranked here: ${notRanked.join(', ')}.</p>` : '');
   return 'Dividends';
@@ -212,6 +215,10 @@ async function viewStock(t) {
   try { d = await get(`/api/stock/${encodeURIComponent(t)}`); }
   catch (e) {
     if (e.status !== 404) throw e;
+    if (readOnly) {
+      app.innerHTML = stateBox('Ticker unavailable', '<p>This ticker is outside the published snapshot.</p>', '<a href="#/dividends">Back to dividends</a>');
+      return t;
+    }
     app.innerHTML = head(esc(t), '', '', '<a class="crumb" href="#/dividends">All dividend stocks</a>')
       + stateBox('No data for this ticker', `<p>${esc(e.message)}</p>`, `<a class="btn" href="#/watchlist?add=${encodeURIComponent(t)}">Add ${esc(t)} to watchlist</a><a class="btn ghost" href="#/dividends">Back to dividends</a>`);
     return t;
@@ -300,7 +307,7 @@ async function viewSources() {
     + `<div class="coverage"><span>Benchmark SPY: <b>${esc(d.benchmark?.status || '—')}</b>, last bar ${fmtDate(d.benchmark?.lastBar)}</span>${keys.map((k) => `<span>${L[k]}: <b>${cnt(k)}</b> of ${rows.length} ok</span>`).join('')}</div>`
     + (rows.length ? wrapTable('Input status per stock', `<thead><tr><th scope="col">Stock</th>${keys.map((k) => `<th scope="col">${L[k]}</th>`).join('')}</tr></thead><tbody>
       ${rows.map((r) => `<tr><th scope="row">${tk(r.ticker)}</th>${keys.map((k) => { const v = r.inputs?.[k]; return `<td title="${esc([v?.source, v?.note].filter(Boolean).join(' — '))}">${v ? `${stChip(v)}<div class="muted small num">${v.observedAt ? fmtDate(v.observedAt) : ''}</div>` : '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody>`)
-      : stateBox('No stocks to check', '<p>The watchlist is empty, so there are no inputs to report.</p>', '<a class="btn ghost" href="#/watchlist">Edit watchlist</a>'))
+      : stateBox('No stocks to check', '<p>The watchlist is empty, so there are no inputs to report.</p>', `<a class="btn ghost" href="#/watchlist">${readOnly ? 'View' : 'Edit'} watchlist</a>`))
     + '<p class="muted small" style="margin-top:12px">“Retained” values come from an earlier refresh. Hover a cell for its source and notes. Live sources: SEC EDGAR (financials, filings), FMP / Nasdaq.com / Yahoo (prices, dividends).</p>';
   return 'Sources';
 }
@@ -320,6 +327,7 @@ async function viewWatchlist(params) {
     + (wl.length ? wrapTable('Companies on the watchlist', `<thead><tr><th scope="col">Ticker</th><th scope="col">Name</th><th scope="col">Sector</th><th scope="col">Type</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${wl.map((w) => `<tr><th scope="row">${tk(w.ticker)}</th><td>${esc(w.name)}</td><td>${esc(w.sector)}</td><td>${esc(TYPE[w.type] || w.type)}</td><td class="n"><button type="button" class="btn ghost small" data-rm="${esc(w.ticker)}" aria-label="Remove ${esc(w.ticker)} from watchlist">Remove</button></td></tr>`).join('')}</tbody>`)
       : stateBox('Your watchlist is empty', '<p>Add a ticker above, or reset to the default list, to start ranking dividend payers.</p>'));
+  if (readOnly) return 'Watchlist';
   async function saveWatchlist(body, button) {
     if (button) button.disabled = true;
     try {
@@ -350,13 +358,17 @@ async function viewMethod() {
   const rules = (r?.top?.factors || []).map((f) => `<li><b>${esc(f.label)}</b>: ${esc(f.rule?.replace(', split-adjusted:', ':'))}</li>`).join('');
   const cat = 'dividend', sc = scoring?.[cat];
   if (!sc) throw new ApiError('Scoring configuration is missing from /api/config.', 500);
-  app.innerHTML = head('How the scores work', 'Every score comes from fixed, published rules. Nothing is decided by opinion or by AI. Each factor earns points between zero and its weight, based on a measurable number (for example, dividend yield between 0% and 5%). The score is earned points divided by total weight, scaled to 100. Change how much each factor counts below; the rankings re-score when you save.')
+  app.innerHTML = head('How the scores work', `Every score comes from fixed, published rules. Nothing is decided by opinion or by AI. Each factor earns points between zero and its weight, based on a measurable number (for example, dividend yield between 0% and 5%). The score is earned points divided by total weight, scaled to 100. ${readOnly ? 'The published weights are shown below.' : 'Changes to weights take effect when you save.'}`)
     + terms(['Score']) + '<div style="height:18px"></div>'
     + `<section class="card" aria-labelledby="w-h"><div class="sechead" style="margin:0"><h2 id="w-h">Dividend weights</h2><p>Minimum score ${esc(sc.minScore)}${overrides?.[cat] ? ' · <span class="chip warn">Custom weights</span>' : ''}</p></div>
       <form class="weights" data-cat="${cat}">${Object.entries(sc.weights).map(([k, v]) => `<div class="w"><label for="w-${k}">${esc(FACTOR_NAME[k] || k)} <span class="muted small">(default ${esc(defaults?.[cat]?.weights?.[k])})</span></label><input id="w-${k}" type="range" min="0" max="100" value="${v}" name="${k}"><input type="number" min="0" max="100" value="${v}" data-n="${k}" aria-label="${esc(FACTOR_NAME[k] || k)} weight"></div>`).join('')}
         <div class="actions"><button class="btn">Save and re-score</button><button type="button" class="btn ghost" data-reset="${cat}">Reset defaults</button></div></form></section>
       ${rules ? `<section class="block" aria-labelledby="rules-h"><h2 id="rules-h" class="sub" style="margin-top:0">Rules</h2><ul class="rules">${rules}</ul>` : ''}
       <p class="rule">Eligible: nonfinancial operating companies paying a regular dividend. Required data: yield, payout, FCF, consistency. Banks, REITs and insurers are listed separately until sector metrics exist. Payments classified as special are excluded.</p>${rules ? '</section>' : ''}`;
+  if (readOnly) {
+    app.querySelectorAll('form.weights input').forEach(input => { input.disabled = true; });
+    return 'Method';
+  }
   app.querySelectorAll('form.weights').forEach((f) => {
     f.querySelectorAll('input[type=range]').forEach((rg) => rg.addEventListener('input', () => { f.querySelector(`[data-n="${rg.name}"]`).value = rg.value; }));
     f.querySelectorAll('input[type=number]').forEach((n) => n.addEventListener('input', () => { f.querySelector(`[name="${n.dataset.n}"]`).value = n.value; }));
