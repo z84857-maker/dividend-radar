@@ -186,6 +186,8 @@ dl.facts dt { color: var(--muted); } dl.facts dd { margin: 0; font-variant-numer
 .chip.bad { background: var(--bad-soft); color: var(--bad); border-color: transparent; }
 .chip.info { background: var(--info-soft); color: var(--info); border-color: transparent; }
 .chip.ai { background: var(--ai-soft); color: var(--ai); border-color: transparent; }
+/* Flags are sentences: let them wrap inside the card rather than run past its edge. */
+.flags .chip { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
 
 /* ---------- tables ---------- */
 .tablewrap { position: relative; overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow); -webkit-overflow-scrolling: touch; }
@@ -295,7 +297,8 @@ td.empty { text-align: center; padding: 24px 12px; }
 .toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: var(--r-sm); font-size: 13.5px; box-shadow: 0 6px 20px rgb(0 0 0 / .2); max-width: 420px; pointer-events: auto; }
 
 /* ---------- responsive ---------- */
-@media (min-width: 900px) { header.top { position: sticky; top: 0; z-index: 20; } }
+/* --header-h is measured in app.js so anchors, focus and scrollIntoView stop below the sticky header. */
+@media (min-width: 900px) { header.top { position: sticky; top: 0; z-index: 20; } html { scroll-padding-top: calc(var(--header-h, 96px) + 12px); } }
 @media (max-width: 1000px) {
   .picks { grid-template-columns: minmax(0, 1fr); max-width: 640px; }
   .cols2 { grid-template-columns: minmax(0, 1fr); }

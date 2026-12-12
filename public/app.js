@@ -440,6 +440,11 @@ app.addEventListener('click', (e) => {
   if (e.target.closest('[data-retry]')) { STATE = null; route(); }
 });
 window.addEventListener('hashchange', route);
+// Publish the header height so CSS scroll-padding keeps headings clear of the sticky header.
+const topHeader = $('header.top');
+if (topHeader && typeof ResizeObserver === 'function') {
+  new ResizeObserver(() => document.documentElement.style.setProperty('--header-h', `${Math.ceil(topHeader.getBoundingClientRect().height)}px`)).observe(topHeader);
+}
 $('#jump').addEventListener('submit', (e) => { e.preventDefault(); const v = $('#jump-input').value.trim().toUpperCase(); if (v) location.hash = `#/stock/${encodeURIComponent(v)}`; $('#jump-input').value = ''; });
 $('#refresh-btn').addEventListener('click', async () => {
   const b = $('#refresh-btn'); b.disabled = true; b.textContent = 'Refreshing…'; b.setAttribute('aria-busy', 'true');

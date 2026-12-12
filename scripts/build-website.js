@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync } from 'node:fs';
 import '../src/env.js';
 import { websiteUpdates } from '../src/website.js';
+import { staticIndexHtml } from '../src/static-site.js';
 import { logRequests } from '../src/net.js';
 import { marketOpen, lastCompletedSession } from '../src/calendar.js';
 import { join } from 'node:path';
@@ -48,7 +49,7 @@ for (const page of ['picks', 'changes', 'sources', 'config']) await publish(page
 const current = new Set(state.coverage.watchlist.map(w => w.ticker));
 for (const ticker of tickers) await publish('stock/' + ticker, !current.has(ticker));
 
-for (const asset of ['app.js', 'styles.css']) copyFileSync(join('public', asset), join(out, asset));
-const html = readFileSync('public/index.html', 'utf8').replace('<html lang="en">', '<html lang="en" data-static>');
-writeFileSync(join(out, 'index.html'), html);
+const assets = {};
+for (const asset of ['app.js', 'styles.css']) { copyFileSync(join('public', asset), join(out, asset)); assets[asset] = readFileSync(join(out, asset)); }
+writeFileSync(join(out, 'index.html'), staticIndexHtml(readFileSync('public/index.html', 'utf8'), assets));
 writeFileSync(join(out, '.nojekyll'), '');
