@@ -20,8 +20,9 @@ The baseline is `c172493`. KEEP denotes active behavior. PARK denotes the origin
 | PARK | `#/market`, GET `/api/rankings/market` | Macro outlook, market weather, FRED and historical base rates forecast the broader market. |
 | PARK | `#/emerging`, GET `/api/rankings/themes`, refresh scopes themes and all | Industry discovery, evidence queues, filing mentions and weekly scans cover another universe. |
 | PARK | Former stock analyst panels, cross-category changes and performance windows | Price charts, trading events, analyst ratios, themes and non-dividend picks distract from payment history. |
-| PARK | `#/valuation`, `#/valuation/:ticker`, `/valuation.js`, `/lib/model.js` | DCF, reverse DCF, peer analysis, sensitivities, earnings quality, acquisition cases and verification reports use separate models. |
-| PARK | GET `/api/valuation`, GET `/api/valuation/:ticker`, POST `/api/valuation/:ticker/refresh` | Subject selection, bundle building, analysis and automatic rebuilds serve valuation only. |
+| KEEP | `#/valuation/LMT`, GET `/api/valuation`, GET `/api/valuation/LMT` | Local, dated dividend leader case with filing checks and scenario controls. |
+| PARK | `#/valuation`, `/valuation.js`, `/lib/model.js` | DCF, reverse DCF, peer analysis, sensitivities, earnings quality, acquisition cases and verification reports use separate models. |
+| PARK | POST `/api/valuation/:ticker/refresh` | Subject selection, bundle building, analysis and automatic rebuilds serve valuation only. |
 | PARK | `/exports/*`, `/static.js` and former multi-feature mirror | Spreadsheet, audit, pitch and snapshot downloads bypass the dividend dashboard. Existing files stay in place. |
 
 ## Execution and supporting code
@@ -38,7 +39,7 @@ The baseline is `c172493`. KEEP denotes active behavior. PARK denotes the origin
 | KEEP | `src/ai.js` | Summarize dividend picks and changes with a rules fallback. Scores stay deterministic. |
 | PARK | `refresh:themes`, `refresh:all`, CLI themes/all, weekly scheduler | Each invokes industry discovery. |
 | PARK | Short, long and theme scorers, market, analytics, theme JSON | Separate strategies need independent inputs and rules. |
-| PARK | `src/valuation/*`, valuation JSON, valuation tests and walkthrough | Model building, verification and the LMT demo belong together. Shared SEC parser tests remain active. |
+| PARK | `src/valuation/*`, legacy valuation JSON, tests and walkthrough | Model building, verification and the LMT demo belong together. Shared SEC parser tests remain active. |
 | PARK | `scripts/export_all.sh` | Orchestrates valuation downloads and report builds. |
 | PARK | `scripts/export_workbook.py` | Generates the valuation workbook. |
 | PARK | `scripts/audit_workbook.py` | Checks workbook formulas and generates error cases. |

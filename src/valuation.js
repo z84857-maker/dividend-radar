@@ -14,6 +14,9 @@ const parameters = {
   terminalGrowth: ['Perpetual growth', -.2, .2, .005],
 };
 
+// Subtracting a percentage-point shock can leave a rounding residual at equality.
+const validSpread = (wacc, growth) => wacc - growth > 1e-12;
+
 function assumptionsFor(rows, overrides) {
   const assumptions = {}, assumptionBasis = {};
   const historicalGrowth = Math.sqrt(rows[2].revenue / rows[0].revenue) - 1;
@@ -38,7 +41,7 @@ function assumptionsFor(rows, overrides) {
       throw new RangeError(label + ' must be between ' + min * 100 + '% and ' + max * 100 + '%.');
     assumptions[key] = value;
   }
-  if (assumptions.wacc <= assumptions.terminalGrowth) throw new RangeError('WACC must exceed perpetual growth.');
+  if (!validSpread(assumptions.wacc, assumptions.terminalGrowth)) throw new RangeError('WACC must exceed perpetual growth.');
   return { assumptions, assumptionBasis, historicalGrowth };
 }
 
@@ -96,8 +99,8 @@ function sensitivityFor(inputs, a) {
   return Object.entries(parameters).map(([key, [label,min,max,step]]) => {
     const base = a[key];
     let low = Math.max(min, base-step), high = Math.min(max, base+step);
-    if (key === 'wacc' && low <= a.terminalGrowth) low = (base + a.terminalGrowth)/2;
-    if (key === 'terminalGrowth' && high >= a.wacc) high = (base + a.wacc)/2;
+    if (key === 'wacc' && !validSpread(low, a.terminalGrowth)) low = (base + a.terminalGrowth)/2;
+    if (key === 'terminalGrowth' && !validSpread(a.wacc, high)) high = (base + a.wacc)/2;
     const lowValue = dcf(inputs, { ...a, [key]: low }).valuePerShare;
     const highValue = dcf(inputs, { ...a, [key]: high }).valuePerShare;
     return { key, label, base, low, high, lowValue, highValue, swing: Math.abs(highValue-lowValue) };

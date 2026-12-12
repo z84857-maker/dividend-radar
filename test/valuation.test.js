@@ -43,3 +43,12 @@ test('reject bad discounts, unknown or missing assumptions rather than coercing 
   for(const invalid of [{wacc:.025},{terminalGrowth:.1},{growth:NaN},{margin:null},{evil:1},{growth:-1}])
     assert.throws(()=>valuation(invalid),RangeError);
 });
+
+test('sensitivity bounds avoid a floating point near-zero terminal spread', () => {
+  const model=valuation({wacc:.07,terminalGrowth:.06});
+  const rate=model.sensitivity.find(s=>s.key==='wacc');
+  assert.ok(Math.abs(rate.low-.065)<1e-12);
+  const other=valuation({wacc:.07,terminalGrowth:.065}).sensitivity.find(s=>s.key==='terminalGrowth');
+  assert.ok(Math.abs(other.high-.0675)<1e-12);
+  assert.throws(()=>valuation({wacc:.07, terminalGrowth:.06999999999999999}),RangeError);
+});

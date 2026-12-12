@@ -87,6 +87,7 @@ export function caseInputs() {
       'FY2025 is a proxy for the starting run rate. Forecasts cover five forward 12-month periods. No 2026 annual results assumed.',
       'D&A includes accretion. Other claims deduct accrued pension liabilities at book value. Shares are common outstanding, not weighted or diluted.',
       'The September balance sheet predates the Ultra Maritime closing. No pro forma adjustment or incremental cash flow is modeled.',
+      'Terminal cash flow grows year-five UFCF directly. It retains year-five reinvestment intensity when growth changes.',
       'Peer growth compares FY2023 to FY2025 for three US aerospace and defense contractors. LHX uses a fiscal week calendar.',
     ],
   };
