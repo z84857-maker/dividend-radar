@@ -1,5 +1,6 @@
 // Dividend Radar HTTP server: JSON API + static dashboard + in-process scheduler. Zero dependencies.
 import './env.js';
+import { logRequests } from './net.js';
 import { classifySpecials } from './dividends.js';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -157,8 +158,15 @@ const st1 = loadState(loadConfig()); // also migrates the old single-file layout
 if (configError()) console.error(`CONFIGURATION ERROR: ${configError()}\nThe dashboard will start but will not refresh until this is fixed.`);
 else if (!st1.lastDaily || st1.lastDaily.dataVersion !== DATA_VERSION || (mode() === 'live' && st1.lastDaily.asOf < lastCompletedSession())) {
   console.log('First run — building initial rankings (live mode takes a minute or two)…');
-  try { await run('daily', 'first run'); } catch (e) { console.error('First refresh failed:', e.message, '— the app will still start; press Refresh to retry.'); }
+  try {
+    const result = await run('daily', 'first run');
+    if (result.failed && process.env.WEBSITE_BUILD) process.exit(1);
+  } catch (e) {
+    if (process.env.WEBSITE_BUILD) process.exit(1);
+    console.error('First refresh failed:', e.message, '— the app will still start; press Refresh to retry.');
+  }
 }
+if (process.env.WEBSITE_BUILD) logRequests();
 server.listen(PORT, () => {
   console.log(`Dividend Radar on http://localhost:${server.address().port}  (mode: ${mode()}${mode() === 'demo' ? ' — synthetic data' : ` — SEC + ${priceSource()}`}, AI: ${aiEnabled() ? 'on' : 'off'})`);
   setInterval(schedulerTick, 60_000);

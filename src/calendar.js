@@ -40,9 +40,18 @@ export function nowET(now = new Date()) {
   }).formatToParts(now).map((x) => [x.type, x.value]));
   return { date: `${p.year}-${p.month}-${p.day}`, hhmm: `${p.hour}:${p.minute}`, dow: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(p.weekday) };
 }
-/** Latest completed U.S. session as of now (after 16:00 ET counts today). */
+// NYSE scheduled 1 pm closes. Extend alongside HOLIDAYS.
+const shortSessions = new Set(['2024-07-03', '2024-11-29', '2024-12-24',
+  '2025-07-03', '2025-11-28', '2025-12-24', '2026-11-27', '2026-12-24', '2027-11-26']);
+const closeET = date => shortSessions.has(date) ? '13:00' : '16:00';
+
+export function marketOpen(now = new Date()) {
+  const { date, hhmm } = nowET(now);
+  return isTradingDay(date) && hhmm >= '09:30' && hhmm < closeET(date);
+}
+
 export function lastCompletedSession(now = new Date()) {
   const { date, hhmm } = nowET(now);
-  if (isTradingDay(date) && hhmm >= '16:00') return date;
+  if (isTradingDay(date) && hhmm >= closeET(date)) return date;
   return prevTradingDay(date);
 }

@@ -42,3 +42,16 @@ The design borrows ideas from these MIT-licensed projects (no code copied verbat
 - [dackclup/quantrank](https://github.com/dackclup/quantrank): XBRL tag fallback chains, refreshing after each trading day, and showing nothing rather than a confident wrong number.
 - [tradermonty/claude-trading-skills](https://github.com/tradermonty/claude-trading-skills): excluding special dividends only on explicit labels, and FMP endpoint handling.
 - The five-factor dividend framework: will it pay → can it afford to → is the cash real → has it always paid → does it keep raising it.
+
+### Public snapshot
+
+GitHub Actions uses [New York scheduling](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#onschedule). Weekday targets are hourly from 9:37 am through 4:37 pm ET, then 6:37, 8:37 and 10:37 pm. Saturday and Sunday each get a 12:37 pm check. Actions can delay runs. Market status describes the snapshot. Extend the [NYSE calendar](https://www.nyse.com/trade/hours-calendars) in `src/calendar.js` beyond 2027.
+
+Rankings and returns use completed sessions. Server startup rebuilds on a new close, missing state or data-version change. The static export checks EDGAR independently, including holidays. It scans up to six recent 8-K or 8-K/A filings per company within 30 days for Items 2.02, 7.01 and 8.01. Earnings come from Item 2.02. Dividend mentions are excerpts from filing text or the first matching HTML Exhibit 99. They can include historical or conditional statements. Coverage depends on filing timing, document format and wording. The linked SEC index contains the original documents.
+
+HTTP budgets for 32 companies and SPY, before retries unless noted. The workflow logs actual attempts separately for startup and export.
+
+- Warm export makes 32 SEC submissions checks, plus a weekly ticker map and 2–3 requests per uncached filing (30-day document cache). Startup on a cold daily refresh adds 32 company facts, one XOM predecessor and up to 32 submissions checks plus supporting documents for up to six filings per company. SEC requests including retries are spaced by 150 ms, below the [10 per second ceiling](https://www.sec.gov/about/developer-resources).
+- Open-market export makes up to 32 Yahoo chart requests, at most 224 on a normal scheduled trading day. Quotes stop on HTTP 429. Closed exports make none. Export makes zero FMP, Nasdaq or Anthropic calls.
+- Daily startup requests 33 histories and up to 33 dividend histories (72-hour cache). Each goes through optional FMP, Nasdaq and then Yahoo as needed. Successful cached responses cover repeated pick lookups. Uncached historical picks or failures can add two lookups per distinct pick ticker. FMP and Nasdaq allow two retries per lookup here, Yahoo one. Nasdaq and Yahoo have no guaranteed free quota for these unofficial endpoints.
+- Pages disables Anthropic and skips FMP on cache restore misses. With restored data it budgets 100 FMP attempts per rolling day including retries against [250/day on Basic](https://site.financialmodelingprep.com/developer/docs/pricing). This local ledger cannot account for other users of the key or a failed cache save. Monitor the account's separate 500 MB trailing 30-day bandwidth allowance.

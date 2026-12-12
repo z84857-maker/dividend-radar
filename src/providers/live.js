@@ -21,9 +21,7 @@ const mdy = (x) => { const [m, d, y] = String(x).split('/'); return y ? `${y}-${
 const input = (status, extra = {}) => ({ status, source: null, observedAt: null, fetchedAt: null, note: null, ...extra });
 
 // ---------------- request helpers ----------------
-let secLast = 0;
-const secThrottle = async () => { const w = 120 - (Date.now() - secLast); if (w > 0) await new Promise((r) => setTimeout(r, w)); secLast = Date.now(); }; // SEC: ≤10 req/s
-export const secGet = (url, ttlHours = 20, extra = {}) => fetchStatus(url, { headers: { 'User-Agent': process.env.SEC_USER_AGENT || '', Accept: 'application/json' }, ttlHours, maxStaleHours: Math.max(ttlHours * 3, 48), throttle: secThrottle, label: 'SEC', ...extra });
+export const secGet = (url, ttlHours = 20, extra = {}) => fetchStatus(url, { headers: { 'User-Agent': process.env.SEC_USER_AGENT || '', Accept: 'application/json' }, ttlHours, maxStaleHours: Math.max(ttlHours * 3, 48), label: 'SEC', ...extra });
 
 const fmpValidate = (j) => (j && !Array.isArray(j) && j['Error Message'] ? j['Error Message'] : true);
 export function fmpGet(endpoint, params = {}, ttlHours = 12, maxStaleHours = 30) {

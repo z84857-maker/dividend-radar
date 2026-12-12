@@ -5,10 +5,10 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
 const script = readFileSync('public/app.js', 'utf8');
-async function render(path, body, status = 200) {
+async function render(path, body, status = 200, updates) {
   const app = { addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] };
   const document = { querySelector: () => app, querySelectorAll: () => [] };
-  const fetch = async url => url === '/api/state' ? Response.json({ mode: 'demo' }) : Response.json(body, { status });
+  const fetch = async url => url === '/api/state' ? Response.json({ mode: 'demo', updates }) : Response.json(body, { status });
   await runInNewContext(script, { document, window: app, location: { hash: '#' + path }, fetch, setTimeout, clearTimeout, URLSearchParams });
   return app.innerHTML;
 }
@@ -58,4 +58,18 @@ test('empty rankings and non-payers have distinct empty states', async () => {
   assert.match(html, /Pays no regular dividend/);
   assert.match(html, /No dividend records/);
   assert.doesNotMatch(html, /\$0\.00|0\.0%|undefined|NaN/);
+});
+
+test('snapshot news filters by ticker, escapes filing text and shows quote time', async () => {
+  const updates = { at: '2026-07-06T16:00:00Z', open: true, unavailable: [],
+    quotes: { TEST: { price: 12, at: '2026-07-06T15:55:00Z' } },
+    items: ['TEST', 'OTHER'].map(ticker => ({ ticker, form: '8-K', filed: '2026-07-06',
+      url: 'https://www.sec.gov/Archives/' + ticker, excerpt: '<b>synthetic</b>' })) };
+  const html = await render('/stock/TEST', { snapshot: {} }, 200, updates);
+  assert.match(html, /Latest dividend news/);
+  assert.match(html, /&lt;b&gt;synthetic/);
+  assert.match(html, /\$12.00.*11:55 AM ET/);
+  assert.doesNotMatch(html, /OTHER/);
+  const list = await render('/dividends', {}, 200, updates);
+  assert.match(list, /href="https:\/\/www.sec.gov\/Archives\/OTHER"/);
 });

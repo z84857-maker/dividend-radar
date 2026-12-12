@@ -1,11 +1,12 @@
-# Refreshes live data every weekday after the U.S. close and republishes the read-only website (gh-pages branch).
-# Needs two repository secrets: SEC_USER_AGENT ("Your Name your@email.com", required by SEC EDGAR)
-# FMP_API_KEY (optional; without it prices come from Nasdaq.com and Yahoo) and ANTHROPIC_API_KEY (optional; AI summaries).
-# If anything fails, the previous website stays up unchanged.
+# New York schedules follow daylight saving time. Closed sessions refresh news only.
+# SEC_USER_AGENT required, FMP_API_KEY optional. Publish only after a successful export.
 name: Update website
 on:
   schedule:
-    - cron: '37 22 * * 1-5'   # 5:37 pm New York time in winter (6:37 pm in summer)
+    - cron: '37 9-16,18,20,22 * * 1-5'
+      timezone: America/New_York
+    - cron: '37 12 * * 0,6'
+      timezone: America/New_York
   workflow_dispatch:
 permissions:
   contents: write
@@ -22,7 +23,8 @@ jobs:
       PORT: '3000'
       SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
       FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_API_KEY: ''
+      WEBSITE_BUILD: '1'
     steps:
       - uses: actions/checkout@v4
       - name: Check settings
@@ -33,19 +35,25 @@ jobs:
         with:
           node-version: 20
       - name: Restore previous data
+        id: previous
         uses: actions/cache/restore@v4
         with:
           path: data
           key: data-${{ github.run_id }}
           restore-keys: data-
-      - name: Refresh rankings
-        run: |
-          node scripts/refresh.js daily
       - name: Build read-only dividend website
         run: |
+          # No restored request ledger means no FMP calls on this run.
+          if [ -z "${{ steps.previous.outputs.cache-matched-key }}" ]; then export FMP_API_KEY=''; fi
+          # Server startup refreshes rankings only on cache miss or a new completed session.
           node src/server.js > server.log 2>&1 &
-          trap 'kill "$!" 2>/dev/null || true' EXIT
-          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 2 http://localhost:3000/api/state > /dev/null
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          until curl -fs http://localhost:3000/api/state > /dev/null; do
+            kill -0 "$pid" || exit 1
+            sleep 2
+          done
+          grep 'Provider HTTP attempts' server.log || true
           node scripts/build-website.js
       - name: Save data for the next run
         if: always()
@@ -60,6 +68,3 @@ jobs:
           git add -A
           git -c user.name="Dividend Radar bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Website update $(date -u +%F)"
           git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages
-      - name: Server log
-        if: failure()
-        run: tail -50 server.log || true

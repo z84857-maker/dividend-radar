@@ -15,7 +15,7 @@ const perShare = x => ok(x) ? `${x < 0 ? MINUS : ''}$${shareAmount.format(Math.a
 const calendarDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const fmtDate = (d) => { if (!d) return '—'; const s = String(d).slice(0, 10); const t = new Date(`${s}T12:00:00`); return isNaN(t) ? esc(d) : calendarDate.format(t); };
-const fmtStamp = (iso) => { if (!iso) return '—'; const t = new Date(iso); return isNaN(t) ? esc(iso) : t.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }); };
+const fmtStamp = (iso) => { if (!iso) return '—'; const t = new Date(iso); return isNaN(t) ? esc(iso) : t.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/New_York' }) + ' ET'; };
 const tk = (t) => `<a class="stock" href="#/stock/${esc(t)}"><b>${esc(t)}</b></a>`;
 
 class ApiError extends Error { constructor(msg, status, body) { super(msg); this.status = status; this.body = body; } }
@@ -49,8 +49,9 @@ async function loadStatus() {
   const L = STATE.lastDaily;
   $('#statusline').innerHTML = [
     `<span><span class="dot ${STATE.mode === 'demo' ? 'demo' : ''}" aria-hidden="true"></span><b>${STATE.mode === 'demo' ? 'Demo data' : 'Live data'}</b></span>`,
-    `<span>Prices as of <b>${fmtDate(L?.asOf)}</b></span>`,
-    L ? `<span>Updated ${fmtStamp(L.at)}</span>` : '<span>Not refreshed yet</span>',
+    `<span>Ranking closes as of <b>${fmtDate(L?.asOf)}</b></span>`,
+    L ? `<span>Updated ${fmtStamp(STATE.updates?.at || L.at)}</span>` : '<span>Not refreshed yet</span>',
+    STATE.updates ? `<span>Market ${STATE.updates.open ? 'open' : 'closed'} at update</span>` : '',
     ...(STATE.staleness || []).map((x) => `<span class="warn">${esc(x)}</span>`),
     readOnly ? '<span>Read-only snapshot</span>' : '',
     STATE.busy ? '<span class="warn">Refreshing…</span>' : '',
@@ -158,6 +159,25 @@ function rankingTable(r) {
     ${wrapTable('All ranked dividend stocks', `${thead}<tbody>${top.map(row).join('')}</tbody>${rest.length ? `<tbody class="rest" hidden>${rest.map(row).join('')}</tbody>` : ''}`, rest.length ? showAllBtn(r.table.length, 'stocks') : '', 'rank')}</section>`;
 }
 
+function latestNews(ticker) {
+  const feed = STATE?.updates;
+  if (!feed) return '';
+  const items = feed.items.filter(item => (!ticker || ticker === item.ticker) &&
+    item.url?.startsWith('https://www.sec.gov/Archives/')).slice(0, ticker ? 6 : 4);
+  const missing = feed.unavailable.filter(t => !ticker || ticker === t);
+  const quote = feed.quotes[ticker];
+  return `<section class="block dividend-news" aria-labelledby="news-heading">
+    ${quote ? `<p>Yahoo Finance · ${money(quote.price)} at ${fmtStamp(quote.at)} · May be delayed</p>` :
+      ticker && feed.open && STATE.mode === 'live' ? '<p>Intraday quote unavailable</p>' : ''}
+    <div class="sechead"><h2 id="news-heading">Latest dividend news</h2><p>SEC filings · As of ${fmtStamp(feed.at)}</p></div>
+    ${missing.length ? `<p class="warn">Incomplete SEC coverage for ${missing.map(esc).join(', ')}.</p>` : ''}
+    ${items.length ? `<ul>${items.map(item => `<li>${ticker ? '' : tk(item.ticker)}
+      <a href="${esc(item.url)}">SEC ${esc(item.form)}${item.earnings ? ' · Earnings' : ''} · ${fmtDate(item.filed)}</a>
+      ${item.excerpt ? ` · “${esc(item.excerpt)}”` : ''}</li>`).join('')}</ul>`
+      : `<p class="muted">${STATE.mode === 'demo' ? 'Live filings are unavailable in demo mode.' : 'No matching filings available from the past 30 days.'}</p>`}
+  </section>`;
+}
+
 async function viewDividends() {
   const r = await get('/api/rankings/dividend');
   const runners = listNames((r?.runnersUp || []).map(x => esc(x.name || x.ticker)));
@@ -169,6 +189,7 @@ async function viewDividends() {
     + (r?.top
       ? `<section aria-label="Top picks"><div class="picks">${[r.top, ...(r.runnersUp || [])].map((x, i) => card(x, i)).join('')}</div></section>`
       : stateBox('No qualifying pick', `<p>No company currently meets the minimum score with complete data.</p><p class="muted small">${esc(r?.noPick || 'Press Refresh to build rankings.')}</p>`, `<a class="btn ghost" href="#/sources">Check data sources</a><a class="btn ghost" href="#/watchlist">${readOnly ? 'View' : 'Edit'} watchlist</a>`))
+    + latestNews()
     + rankingTable(r)
     + (notRanked.length ? `<p class="muted small" style="margin-top:14px">Not ranked here: ${notRanked.join(', ')}.</p>` : '');
   return 'Dividends';
@@ -234,6 +255,7 @@ async function viewStock(t) {
   const sub = [esc(t), close, esc(x?.sector || ''), x?.type && x.type !== 'operating' ? esc(x.type) : ''].filter(Boolean).join(' · ');
   const hasF = !!x?.factors?.length;
   app.innerHTML = head(esc(s.name || t), sub, right, '<a class="crumb" href="#/dividends">All dividend stocks</a>')
+    + latestNews(t)
     + (hasF ? `<dl class="figs wide">${yieldFig(F, at)}${fig('Annual dividend', ok(yd?.annualizedRegularDividend) ? `${perShare(yd.annualizedRegularDividend)}<small>/share</small>` : na, yd?.paymentsPerYear ? `${plural(yd.paymentsPerYear, 'payment')} a year` : '')}${payoutFig(pay)}${yearsFig(con)}${growthFig(gr)}</dl>`
       : x?.reason ? `<div class="callout"><p>${esc(x.reason)}</p></div>` : !x ? '<div class="callout"><p>This stock is outside the current ranking, so no dividend score is shown.</p></div>' : '')
     + (F.yield?.note ? `<p class="note">${esc(F.yield.note)}</p>` : '') + (x ? flagsHtml(x.flags) : '')

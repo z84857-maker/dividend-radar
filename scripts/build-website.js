@@ -1,6 +1,10 @@
 // Build a read-only GitHub Pages site from the running dividend API.
 // Require a fresh output directory so old or unrelated files cannot be published.
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync } from 'node:fs';
+import '../src/env.js';
+import { websiteUpdates } from '../src/website.js';
+import { logRequests } from '../src/net.js';
+import { marketOpen, lastCompletedSession } from '../src/calendar.js';
 import { join } from 'node:path';
 
 const [, , base = 'http://localhost:3000', out = 'site'] = process.argv;
@@ -12,6 +16,17 @@ async function publish(route, optional = false) {
   if (!response.ok) throw new Error(route + ' returned ' + response.status);
   const data = await response.json();
   if (!data) throw new Error('Missing ' + route);
+  if (route === 'state') {
+    if (!data.lastDaily?.asOf || data.lastRefreshError || data.configError || data.busy ||
+        (process.env.DATA_MODE && data.mode !== process.env.DATA_MODE)) throw new Error('No successful daily refresh');
+    if (data.mode === 'live' && !process.env.SEC_USER_AGENT?.includes('@')) throw new Error('SEC contact required');
+    const now = new Date();
+    if (data.mode === 'live' && data.lastDaily.asOf !== lastCompletedSession(now)) throw new Error('Missing latest session');
+    data.updates = data.mode === 'live'
+      ? await websiteUpdates(data.coverage.watchlist, now)
+      : { at: now.toISOString(), open: marketOpen(now), items: [], quotes: {}, unavailable: [] };
+    logRequests();
+  }
   const json = JSON.stringify(data, (key, value) => {
     if (key === 'ticker' && typeof value === 'string' && /^[A-Z][A-Z0-9.-]{0,9}$/.test(value)) tickers.add(value);
     return value;
@@ -27,8 +42,6 @@ async function publish(route, optional = false) {
 mkdirSync(join(out, 'api', 'rankings'), { recursive: true });
 mkdirSync(join(out, 'api', 'stock'));
 const state = await publish('state');
-if (!state.lastDaily?.asOf || state.lastRefreshError || state.configError || state.busy ||
-    (process.env.DATA_MODE && state.mode !== process.env.DATA_MODE)) throw new Error('No successful daily refresh');
 const ranking = await publish('rankings/dividend');
 if (ranking.asOf !== state.lastDaily.asOf) throw new Error('Inconsistent ranking date');
 for (const page of ['picks', 'changes', 'sources', 'config']) await publish(page);

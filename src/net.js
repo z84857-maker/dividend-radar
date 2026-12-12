@@ -31,6 +31,31 @@ function writeCache(key, body, fetchedAt) {
 const ageHours = (iso) => (Date.now() - new Date(iso).getTime()) / 3.6e6;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// One SEC queue across submissions, documents, facts and retries.
+let queue = Promise.resolve(), lastSEC = 0;
+function paceSEC() {
+  queue = queue.then(async () => {
+    const wait = 150 - (Date.now() - lastSEC);
+    if (wait > 0) await sleep(wait);
+    lastSEC = Date.now();
+  });
+  return queue;
+}
+
+const requests = { SEC: 0, FMP: 0, Nasdaq: 0, Yahoo: 0 };
+export function logRequests() {
+  console.log('Provider HTTP attempts', requests);
+}
+
+function reserveFmpCall() {
+  const key = 'website-fmp-budget';
+  const now = Date.now();
+  const recent = (readCache(key)?.body || []).filter(at => now - at < 86400000);
+  if (recent.length >= 100) return false;
+  writeCache(key, [...recent, now], new Date(now).toISOString());
+  return true;
+}
+
 /**
  * Fetch with explicit status.
  * @returns {Promise<{status, data, fetchedAt, fromCache, cacheNote?, error?, httpStatus?, url}>}
@@ -46,6 +71,14 @@ export async function fetchStatus(url, {
   let lastStatus = STATUS.UNAVAILABLE, lastErr = '', httpStatus = null;
   for (let attempt = 0; attempt <= retries; attempt++) {
     if (throttle) await throttle();
+    const provider = label.split(' ')[0];
+    if (provider === 'SEC') await paceSEC();
+    if (provider === 'FMP' && process.env.WEBSITE_BUILD && !reserveFmpCall()) {
+      lastStatus = STATUS.RATE_LIMITED;
+      lastErr = 'Website daily request budget exhausted';
+      break;
+    }
+    if (Object.hasOwn(requests, provider)) requests[provider]++;
     let res;
     try {
       res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
