@@ -48,7 +48,7 @@ async function loadStatus() {
   const ce = $('#config-error'); ce.hidden = !STATE.configError; ce.textContent = STATE.configError ? `Configuration error: ${STATE.configError}` : '';
   const L = STATE.lastDaily;
   $('#statusline').innerHTML = [
-    `<span><span class="dot ${STATE.mode === 'demo' ? 'demo' : ''}" aria-hidden="true"></span><b>${STATE.mode === 'demo' ? 'Demo data' : 'Live data'}</b></span>`,
+    `<span class="mode ${STATE.mode === 'demo' ? 'demo' : ''}">${STATE.mode === 'demo' ? 'Demo data' : 'Live data'}</span>`,
     `<span>Ranking closes as of <b>${fmtDate(L?.asOf)}</b></span>`,
     L ? `<span>Updated ${fmtStamp(STATE.updates?.at || L.at)}</span>` : '<span>Not refreshed yet</span>',
     STATE.updates ? `<span>Market ${STATE.updates.open ? 'open' : 'closed'} at update</span>` : '',
@@ -118,7 +118,7 @@ function card(x, i) {
   return `<article class="card pick ${i === 0 ? 'first' : ''}" aria-labelledby="pick-${esc(x.ticker)}">
     <div class="rankline"><span>${i === 0 ? '<b>Top-ranked on your watchlist</b>' : `Ranked #${i + 1}`}</span><span class="scoretag">Score <b>${x.score == null ? '—' : x.score}</b> / 100</span></div>
     <h3 id="pick-${esc(x.ticker)}"><a href="#/stock/${esc(x.ticker)}">${esc(x.name)}</a></h3>
-    <div class="sub">${esc(x.ticker)} · ${esc(x.industry || x.sector || '')}</div>
+    <div class="sub meta"><span>${esc(x.ticker)}</span>${x.industry || x.sector ? `<span>${esc(x.industry || x.sector)}</span>` : ''}</div>
     ${x.factors?.length ? `<dl class="figs">${yieldFig(F, at)}${payoutFig(pay)}${yearsFig(con)}${growthFig(gr)}</dl>` : ''}
     ${x.thesis ? `<p class="summary">${esc(x.thesis.text)}</p>` : ''}
     ${F.yield?.note ? `<p class="note">${esc(F.yield.note)}</p>` : ''}
@@ -131,9 +131,9 @@ function shortReason(r) {
   if (/below minimum/.test(r)) return 'Below minimum score';
   if (/stale/.test(r)) return r.replace(/\s*\(.*$/, '');
   if (/rate limited|unavailable|invalid/.test(r)) return r.replace(/\s*\(.*$/, '').slice(0, 48);
-  if (/Late .* notice/.test(r)) return 'Late SEC filing — on hold';
+  if (/Late .* notice/.test(r)) return 'Late SEC filing, on hold';
   if (/Missing|missing/.test(r)) return 'Missing data';
-  if (/separately|don't apply/.test(r)) return 'Bank/REIT — not scored here';
+  if (/separately|don't apply/.test(r)) return 'Bank or REIT, not scored here';
   if (/Illiquid/.test(r)) return 'Too illiquid';
   return r.length > 40 ? r.slice(0, 40) + '…' : r;
 }
@@ -150,7 +150,7 @@ function rankingTable(r) {
   const row = (x) => { const m = x.metrics || {}; const s = x.score;
     return `<tr class="${x.qualifies ? '' : 'dim'}"><td class="rk">${x.rank ?? ''}</td>
       <th scope="row"><a class="stock" href="#/stock/${esc(x.ticker)}"><b>${esc(x.ticker)}</b><span>${esc(x.name)}</span></a></th>
-      <td class="n">${pct(m.yield, 1)}</td><td class="n">${pct(m.payoutEarnings, 0)}</td><td class="n">${m.consecutiveYears ?? '—'}</td><td class="n">${spct(m.growth5y, 1)}</td>
+      <td class="n yield">${pct(m.yield, 1)}</td><td class="n">${pct(m.payoutEarnings, 0)}</td><td class="n">${m.consecutiveYears ?? '—'}</td><td class="n">${spct(m.growth5y, 1)}</td>
       <td class="n"><span class="score-cell"><span class="sbar" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, s ?? 0))}%"></i></span>${s == null ? '—' : s}</span></td>
       <td class="status-cell">${status(x)}</td></tr>`; };
   const top = r.table.slice(0, 10), rest = r.table.slice(10);
@@ -167,13 +167,13 @@ function latestNews(ticker) {
   const missing = feed.unavailable.filter(t => !ticker || ticker === t);
   const quote = feed.quotes[ticker];
   return `<section class="block dividend-news" aria-labelledby="news-heading">
-    ${quote ? `<p>Yahoo Finance · ${money(quote.price)} at ${fmtStamp(quote.at)} · May be delayed</p>` :
-      ticker && feed.open && STATE.mode === 'live' ? '<p>Intraday quote unavailable</p>' : ''}
-    <div class="sechead"><h2 id="news-heading">Latest dividend news</h2><p>SEC filings · As of ${fmtStamp(feed.at)}</p></div>
+    <div class="sechead"><h2 id="news-heading">Latest dividend news</h2><p>SEC filings as of ${fmtStamp(feed.at)}</p></div>
+    ${quote ? `<p class="quote">Yahoo Finance quote <b>${money(quote.price)}</b> at ${fmtStamp(quote.at)}. May be delayed.</p>` :
+      ticker && feed.open && STATE.mode === 'live' ? '<p class="quote">Intraday quote unavailable</p>' : ''}
     ${missing.length ? `<p class="warn">Incomplete SEC coverage for ${missing.map(esc).join(', ')}.</p>` : ''}
-    ${items.length ? `<ul>${items.map(item => `<li>${ticker ? '' : tk(item.ticker)}
-      <a href="${esc(item.url)}">SEC ${esc(item.form)}${item.earnings ? ' · Earnings' : ''} · ${fmtDate(item.filed)}</a>
-      ${item.excerpt ? ` · “${esc(item.excerpt)}”` : ''}</li>`).join('')}</ul>`
+    ${items.length ? `<ul class="newslist ${ticker ? 'one' : ''}">${items.map(item => `<li>${ticker ? '' : `<span>${tk(item.ticker)}</span>`}
+      <span><a class="filing" href="${esc(item.url)}">SEC ${esc(item.form)} filed ${fmtDate(item.filed)}</a>${item.earnings ? ' <span class="chip info">Earnings</span>' : ''}</span>
+      ${item.excerpt ? `<span class="excerpt">“${esc(item.excerpt)}”</span>` : ''}</li>`).join('')}</ul>`
       : `<p class="muted">${STATE.mode === 'demo' ? 'Live filings are unavailable in demo mode.' : 'No matching filings available from the past 30 days.'}</p>`}
   </section>`;
 }
@@ -182,23 +182,23 @@ async function viewDividends() {
   const r = await get('/api/rankings/dividend');
   const runners = listNames((r?.runnersUp || []).map(x => esc(x.name || x.ticker)));
   const nowD = r?.top ? `${esc(r.top.name || r.top.ticker)} ranks first${ok(r.top.score) ? ` (${r.top.score})` : ''}${runners ? `, followed by ${runners}` : ''}. A high yield alone is not enough: the score also checks that the dividend is affordable and has a long, growing history.` : '';
-  const notRanked = [...(r?.separate || []).map((x) => `${tk(x.ticker)} (${esc(x.type || 'separate sector')})`), ...(r?.nonPayers || []).map((x) => `${tk(x.ticker)} (${esc(x.reason || 'no regular dividend')})`)];
+  const notRanked = [...(r?.separate || []).map((x) => `<li>${tk(x.ticker)} <span>${esc(x.type || 'separate sector')}</span></li>`), ...(r?.nonPayers || []).map((x) => `<li>${tk(x.ticker)} <span>${esc(x.reason || 'no regular dividend')}</span></li>`)];
   app.innerHTML = head('Dividends', `Companies that pay, can afford to pay, have the cash, have always paid, and keep raising it. ${nowD}`)
     + terms(['Dividend', 'Yield', 'Payout', 'Free cash flow', 'Track record'])
-    + `<div style="height:18px"></div>` + coverage(r)
+    + coverage(r)
     + (r?.top
       ? `<section aria-label="Top picks"><div class="picks">${[r.top, ...(r.runnersUp || [])].map((x, i) => card(x, i)).join('')}</div></section>`
       : stateBox('No qualifying pick', `<p>No company currently meets the minimum score with complete data.</p><p class="muted small">${esc(r?.noPick || 'Press Refresh to build rankings.')}</p>`, `<a class="btn ghost" href="#/sources">Check data sources</a><a class="btn ghost" href="#/watchlist">${readOnly ? 'View' : 'Edit'} watchlist</a>`))
     + latestNews()
     + rankingTable(r)
-    + (notRanked.length ? `<p class="muted small" style="margin-top:14px">Not ranked here: ${notRanked.join(', ')}.</p>` : '');
+    + (notRanked.length ? `<section class="block notranked" aria-labelledby="nr-h"><h2 id="nr-h" class="sub">Not ranked here</h2><ul>${notRanked.join('')}</ul></section>` : '');
   return 'Dividends';
 }
 
 // ---------- ticker detail ----------
 const ST_CLASS = { ok: 'good', empty: 'info', stale: 'warn', missing: 'bad', unavailable: 'bad', invalid: 'bad', rate_limited: 'bad' };
 const INPUT_LABEL = { prices: 'Prices', dividends: 'Dividends', financials: 'Fundamentals', dividendFinancials: 'Payout / coverage', balance: 'Balance sheet', marketCap: 'Market cap', catalysts: 'Filings & events' };
-const stChip = (v) => `<span class="chip ${ST_CLASS[v.status] || 'info'}">${esc((v.status || 'unknown').replace('_', ' '))}${v.retained ? ' · retained' : ''}</span>`;
+const stChip = (v) => `<span class="chip ${ST_CLASS[v.status] || 'info'}">${esc((v.status || 'unknown').replace('_', ' '))}${v.retained ? ', retained' : ''}</span>`;
 function inputsTable(inp) {
   if (!inp || !Object.keys(inp).length) return '<p class="empty">No input metadata for this stock.</p>';
   return wrapTable('Data inputs for this stock', `<thead><tr><th scope="col">Input</th><th scope="col">Status</th><th scope="col">As of</th><th scope="col">Source</th><th scope="col">Fetched</th></tr></thead><tbody>${Object.entries(inp).map(([k, v]) => `<tr><th scope="row">${esc(INPUT_LABEL[k] || k)}</th><td>${stChip(v)}${v.note ? `<div class="muted small">${esc(v.note)}</div>` : ''}</td><td class="num">${fmtDate(v.observedAt)}${v.basis === 'fiscal-year' ? ' (FY)' : ''}</td><td class="small">${esc(v.source || '—')}</td><td class="small muted num">${fmtStamp(v.fetchedAt)}</td></tr>`).join('')}</tbody>`);
@@ -218,16 +218,16 @@ function annualChart(rows, asOf, cuts) {
   const cutYears = new Set((cuts || []).map((c) => String(c.date || '').slice(0, 4)));
   const max = Math.max(...years.map((e) => e.sum)) || 1;
   const anyEst = years.some((e) => e.est), anyPartial = years.some((e) => e.y === curY);
-  const label = `Regular dividends per share by year, ${years[0].y} to ${years.at(-1).y}: ${years.map((e) => `${e.y} ${perShare(e.sum)}${e.y === curY ? ' to date' : ''}`).join(', ')}.`;
-  return `<figure class="annual"><div class="cols" role="img" aria-label="${esc(label)}">${years.map((e, i) => `<div class="col ${i % 2 ? 'odd' : ''}" title="${e.y}: ${perShare(e.sum)} from ${plural(e.n, 'payment')}${e.y === curY ? ' (year to date)' : ''}${e.est ? ' — includes estimates' : ''}">
+  const label = `Regular dividends per share by year, ${years[0].y} to ${years.at(-1).y}: ${years.map((e) => `${e.y} ${perShare(e.sum)}${e.y === curY ? ' to date' : ''}${cutYears.has(e.y) ? ' (cut)' : ''}`).join(', ')}.`;
+  return `<figure class="annual"><div class="cols" role="img" aria-label="${esc(label)}">${years.map((e, i) => `<div class="col ${i % 2 ? 'odd' : ''}" title="${e.y}: ${perShare(e.sum)} from ${plural(e.n, 'payment')}${e.y === curY ? ' (year to date)' : ''}${e.est ? ', includes estimates' : ''}${cutYears.has(e.y) ? ', dividend cut this year' : ''}">
       ${i === years.length - 1 || i === 0 ? `<span class="val">${perShare(e.sum)}</span>` : ''}
       <span class="b ${e.y === curY ? 'partial' : ''} ${e.est ? 'est' : ''} ${cutYears.has(e.y) ? 'cut' : ''}" style="height:${Math.max(2, Math.round((e.sum / max) * 100))}%"></span>
-      <span class="yr">${e.y}</span></div>`).join('')}</div>
-    <figcaption class="legend"><span><i aria-hidden="true"></i>Regular dividends per share, by year of the listed date</span><span>${splitLabel}</span>${anyPartial ? `<span><i class="partial" aria-hidden="true"></i>${esc(curY)} to date</span>` : ''}${anyEst ? '<span><i class="est" aria-hidden="true"></i>Includes estimated or filing-dated amounts</span>' : ''}${cutYears.size ? '<span><i class="cut" aria-hidden="true"></i>Year with a recorded cut</span>' : ''}</figcaption></figure>`;
+      <span class="yr">${e.y}${cutYears.has(e.y) ? '<span class="cutmark">Cut</span>' : ''}</span></div>`).join('')}</div>
+    <figcaption class="legend"><span><i aria-hidden="true"></i>Regular dividends per share, by year of the listed date</span><span>${splitLabel}</span>${anyPartial ? `<span><i class="partial" aria-hidden="true"></i>${esc(curY)} to date</span>` : ''}${anyEst ? '<span><i class="est" aria-hidden="true"></i>Includes estimated or filing-dated amounts</span>' : ''}${cutYears.size ? '<span><i class="cut" aria-hidden="true"></i>Year with a recorded cut, marked Cut</span>' : ''}</figcaption></figure>`;
 }
 function historyTable(rows) {
   if (!rows.length) return '<p class="empty">No dividend records available for this stock.</p>';
-  const row = (r) => `<tr><td class="num">${fmtDate(r.exDate)}</td><td class="num">${r.payDate ? fmtDate(r.payDate) : '<span class="muted">—</span>'}</td><td class="n">${perShare(r.amount)}</td><td>${r.kind && r.kind !== 'regular' ? `<span class="chip warn">${esc(r.kind)}</span> ` : ''}${esc(r.label || r.kind || '')}</td><td class="small ${r.synthetic || r.approxDate ? '' : 'muted'}">${basis(r)}</td><td class="small">${splitBasis(r)}</td></tr>`;
+  const row = (r) => `<tr><td class="num">${fmtDate(r.exDate)}</td><td class="num">${r.payDate ? fmtDate(r.payDate) : '<span class="muted">—</span>'}</td><td class="n">${perShare(r.amount)}</td><td>${r.kind && r.kind !== 'regular' ? `<span class="chip warn">${esc(r.kind)}</span> ` : ''}${r.kind && r.kind !== 'regular' && String(r.label || '').toLowerCase() === r.kind.toLowerCase() ? '' : esc(r.label || r.kind || '')}</td><td class="small ${r.synthetic || r.approxDate ? '' : 'muted'}">${basis(r)}</td><td class="small">${splitBasis(r)}</td></tr>`;
   const top = rows.slice(0, 8), rest = rows.slice(8);
   return wrapTable('Dividend payments, newest first', `<thead><tr><th scope="col">Date</th><th scope="col">Paid</th><th scope="col" class="n">Per share</th><th scope="col">Type</th><th scope="col">Date basis</th><th scope="col">Split basis</th></tr></thead><tbody>${top.map(row).join('')}</tbody>${rest.length ? `<tbody class="rest" hidden>${rest.map(row).join('')}</tbody>` : ''}`, rest.length ? showAllBtn(rows.length, 'payments') : '');
 }
@@ -248,46 +248,46 @@ async function viewStock(t) {
   const rows = (s.dividends || []).filter(Boolean).sort((a, b) => String(b.exDate || '').localeCompare(String(a.exDate || '')));
   const period = s.inputs?.dividendFinancials?.basis;
   const periodLabel = period === 'fiscal-year' ? ' (FY)' : period === 'ttm' ? ' (TTM)' : '';
-  const close = ok(s.price?.close) ? `Close ${money(s.price.close)} · ${fmtDate(s.price.date)}` : '';
+  const close = ok(s.price?.close) ? `Close <b class="num">${money(s.price.close)}</b> on ${fmtDate(s.price.date)}` : '';
   const { F, pay, fcf, con, gr, yd, at } = x ? parts(x) : { F: {} };
-  const status = !x ? '<span class="chip">Outside the current ranking</span>' : x.qualifies ? `<span class="chip good">Qualifies${x.rank ? ` · rank ${x.rank}` : ''}</span>` : `<span class="chip warn">${x.factors?.length ? esc(shortReason(x.reason || x.exclusions?.[0] || 'Not ranked')) : 'Not ranked'}</span>`;
-  const right = `<div style="display:grid;gap:6px;justify-items:end">${status}${x?.score != null ? `<span class="scoretag">Score <b>${x.score}</b> / 100</span>` : ''}</div>`;
-  const sub = [esc(t), close, esc(x?.sector || ''), x?.type && x.type !== 'operating' ? esc(x.type) : ''].filter(Boolean).join(' · ');
+  const status = !x ? '<span class="chip">Outside the current ranking</span>' : x.qualifies ? `<span class="chip good">Qualifies${x.rank ? `, rank ${x.rank}` : ''}</span>` : `<span class="chip warn">${x.factors?.length ? esc(shortReason(x.reason || x.exclusions?.[0] || 'Not ranked')) : 'Not ranked'}</span>`;
+  const right = `<div class="headside">${status}${x?.score != null ? `<span class="scoretag">Score <b>${x.score}</b> / 100</span>` : ''}</div>`;
+  const sub = `<span class="meta">${[`<b>${esc(t)}</b>`, close, esc(x?.sector || ''), x?.type && x.type !== 'operating' ? esc(x.type) : ''].filter(Boolean).map((v) => `<span>${v}</span>`).join('')}</span>`;
   const hasF = !!x?.factors?.length;
   app.innerHTML = head(esc(s.name || t), sub, right, '<a class="crumb" href="#/dividends">All dividend stocks</a>')
-    + latestNews(t)
     + (hasF ? `<dl class="figs wide">${yieldFig(F, at)}${fig('Annual dividend', ok(yd?.annualizedRegularDividend) ? `${perShare(yd.annualizedRegularDividend)}<small>/share</small>` : na, yd?.paymentsPerYear ? `${plural(yd.paymentsPerYear, 'payment')} a year` : '')}${payoutFig(pay)}${yearsFig(con)}${growthFig(gr)}</dl>`
       : x?.reason ? `<div class="callout"><p>${esc(x.reason)}</p></div>` : !x ? '<div class="callout"><p>This stock is outside the current ranking, so no dividend score is shown.</p></div>' : '')
     + (F.yield?.note ? `<p class="note">${esc(F.yield.note)}</p>` : '') + (x ? flagsHtml(x.flags) : '')
-    + (x?.thesis ? `<p class="summary" style="max-width:72ch">${esc(x.thesis.text)}</p>` : '')
+    + (x?.thesis ? `<p class="summary">${esc(x.thesis.text)}</p>` : '')
     + `<section class="block" aria-labelledby="hist-h"><div class="sechead"><h2 id="hist-h">Payment history</h2><p>${rows.length ? `${plural(rows.length, 'payment')} on record, newest first` : ''}</p></div>
        ${annualChart(rows, s.price?.date, con?.cuts)}${historyTable(rows)}</section>`
+    + latestNews(t)
     + (hasF ? `<section class="block" aria-labelledby="score-h"><div class="sechead"><h2 id="score-h">How the score adds up</h2><p>Points per factor; rules on the <a href="#/method">Method</a> page</p></div>
-       <div class="cols2"><div class="card"><p class="bars-title" style="margin:0"><span>Factor</span><span>Points</span></p>${bars(x.factors)}</div>
+       <div class="cols2"><div class="card"><p class="bars-title flush"><span>Factor</span><span>Points</span></p>${bars(x.factors)}</div>
        <div class="card"><h4>Coverage details</h4><dl class="facts">
          <dt>Free cash flow${periodLabel}</dt><dd>${money(fcf?.fcfTTM)}</dd>
          <dt>Left after dividends</dt><dd>${money(fcf?.cashAfterDividends)}</dd>
          <dt>Payout of free cash flow</dt><dd>${ok(pay?.fcfPayout) ? pct(pay.fcfPayout, 0) : esc(pay?.fcfNote || '—')}</dd>
-         <dt>Dividend growth</dt><dd>1y ${spct(gr?.growth1y, 1)} · 3y ${spct(gr?.growth3y, 1)} · 5y ${spct(gr?.growth5y, 1)}</dd>
-       </dl>${gr?.basis ? `<p class="muted small" style="margin:10px 0 0">Growth uses the annualized regular dividend. See the split basis for each payment.</p>` : ''}</div></div></section>` : '')
+         <dt>Dividend growth</dt><dd><span class="meta"><span>1y ${spct(gr?.growth1y, 1)}</span><span>3y ${spct(gr?.growth3y, 1)}</span><span>5y ${spct(gr?.growth5y, 1)}</span></span></dd>
+       </dl>${gr?.basis ? `<p class="muted small spaced">Growth uses the annualized regular dividend. See the split basis for each payment.</p>` : ''}</div></div></section>` : '')
     + (d.picks?.length ? `<section class="block"><h2 class="sub">Published as a pick</h2><p>${d.picks.map((p) => fmtDate(p.published)).join(', ')}. <a href="#/performance">See the track record</a>.</p></section>` : '')
     + `<section class="block" aria-labelledby="src-h"><div class="sechead"><h2 id="src-h">Data sources</h2></div>${inputsTable(s.inputs)}
-       ${s.sources?.length ? `<p class="small muted" style="margin-top:10px">${s.sources.map((x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label || 'source')}</a>` : esc(x.label || 'no link'))).join(' · ')}</p>` : ''}</section>`;
+       ${s.sources?.length ? `<p class="small muted meta spaced">${s.sources.map((x) => (x.url ? `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.label || 'source')}</a>` : `<span>${esc(x.label || 'no link')}</span>`)).join('')}</p>` : ''}</section>`;
   return s.name || t;
 }
 
 // ---------- what changed ----------
-const VER = { confirmed: ['Confirmed', 'good'], estimated: ['Estimated', 'info'], 'verified-text': ['Verified from filing', 'good'], possible: ['Possible — not verified', 'warn'] };
+const VER = { confirmed: ['Confirmed', 'good'], estimated: ['Estimated', 'info'], 'verified-text': ['Verified from filing', 'good'], possible: ['Possible, not verified', 'warn'] };
 const verChip = (v) => { const [t, c] = VER[v] || [v || 'unknown', 'info']; return `<span class="chip ${c}">${esc(t)}</span>`; };
 async function viewChanges() {
   const { changes = [], refreshLog = [] } = await get('/api/changes');
   const item = (c) => `<div class="item"><div class="when num">${fmtDate(c.asOf)}</div><div>
       <div class="title">${c.ticker ? `<a href="#/stock/${esc(c.ticker)}">${esc(c.ticker)}</a> ` : ''}${esc(c.title)}</div>
-      ${c.drivers?.length ? `<div class="drivers">Drivers: ${c.drivers.map((x) => `${esc(x.label)} <span class="num ${x.delta >= 0 ? 'pos' : 'neg'}">${x.delta > 0 ? '+' : x.delta < 0 ? MINUS : ''}${Math.abs(x.delta)}</span>`).join(' · ')}</div>` : ''}
-      ${c.events?.length ? `<div class="drivers">${c.events.map((e) => `<span class="chip warn">${esc((e.type || 'event').replace(/_/g, ' '))}</span> ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)} ${verChip(e.verification)} <span class="muted small">${e.publishedAt ? fmtDate(e.publishedAt) : ''}${e.source && !e.url ? ` · ${esc(e.source.label)}` : ''}</span>`).join('<br>')}</div>` : ''}
+      ${c.drivers?.length ? `<div class="drivers">Drivers: ${c.drivers.map((x) => `${esc(x.label)} <span class="num ${x.delta >= 0 ? 'pos' : 'neg'}">${x.delta > 0 ? '+' : x.delta < 0 ? MINUS : ''}${Math.abs(x.delta)}</span>`).join(', ')}</div>` : ''}
+      ${c.events?.length ? `<div class="drivers">${c.events.map((e) => `<span class="chip warn">${esc((e.type || 'event').replace(/_/g, ' '))}</span> ${e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">${esc(e.title)}</a>` : esc(e.title)} ${verChip(e.verification)} <span class="muted small">${e.publishedAt ? fmtDate(e.publishedAt) : ''}${e.source && !e.url ? `, ${esc(e.source.label)}` : ''}</span>`).join('<br>')}</div>` : ''}
       ${c.explanation ? `<div class="expl"><span class="chip ${c.explanation.by === 'ai' ? 'ai' : ''}">${c.explanation.by === 'ai' ? 'AI' : 'Rules'}</span> ${esc(c.explanation.text)}</div>` : ''}</div></div>`;
   app.innerHTML = head('What changed', 'Each day the rankings are rebuilt and compared with the previous day. This feed lists what moved and why: a new top pick, a stock entering or leaving the top three, a large score change, or a company event such as a dividend cut, raise or late SEC filing.')
-    + terms(['Score', 'SEC filing']) + '<div style="height:18px"></div>'
+    + terms(['Score', 'SEC filing']) + '<div class="spacer"></div>'
     + `<div class="cols2"><section aria-label="Changes">${changes.length ? `<div class="card feed">${changes.map(item).join('')}</div>`
         : stateBox('No changes yet', `<p>Changes appear after the second refresh${STATE?.mode === 'demo' ? '. In demo mode each Refresh advances the demo clock one trading day until the most recent completed session.' : '.'}</p>`)}</section>
       <section class="card" aria-labelledby="log-h"><h4 id="log-h">Refresh log</h4>${refreshLog.length ? `<table class="mini"><caption class="sr-only">Refresh log</caption><thead><tr><th scope="col">Date</th><th scope="col">Run</th><th scope="col" class="n">Changes</th></tr></thead><tbody>${refreshLog.map((x) => `<tr><td class="num">${fmtDate(x.asOf)}</td><td>${esc(x.kind)}<div class="muted small">${esc(x.reason)}${x.failed ? ` <span class="neg">failed: ${esc(x.failed)}</span>` : ''}</div></td><td class="n">${x.changes}</td></tr>`).join('')}</tbody></table>` : '<p class="empty">No refreshes recorded yet.</p>'}</section></div>`;
@@ -309,11 +309,11 @@ async function viewPerformance() {
         <td class="n">${p.sinceEntry?.available ? `${spct(p.sinceEntry.excess)}<div class="muted small">${spct(p.sinceEntry.stockReturn)} vs ${spct(p.sinceEntry.spyReturn)} to ${fmtDate(p.sinceEntry.end)}</div>` : `<span class="muted small">${esc(p.sinceEntry?.reason || '—')}</span>`}</td>
         ${ws.map((k) => `<td class="n">${wcell(p.windows?.[k])}</td>`).join('')}
         <td class="small">${p.inRankings ? 'Still ranked' : '<span class="muted">Dropped out (kept)</span>'}</td></tr>`; }).join('')}</tbody>`)}</section>`
-    : `<div style="margin-top:20px">${stateBox('No picks yet', '<p>A pick starts being measured at the close of the next trading session after it is published.</p>')}</div>`;
+    : `<div class="spaced">${stateBox('No picks yet', '<p>A pick starts being measured at the close of the next trading session after it is published.</p>')}</div>`;
   app.innerHTML = head('Track record', `Every ${esc(mode)} pick is saved with its date and reasoning and measured against the S&P 500 (SPY) over the same sessions. Picks stay here after they leave the rankings.`)
-    + (convention ? `<div class="callout"><p>${esc(convention)}</p></div>` : '') + terms(['S&P 500', 'Dividend']) + '<div style="height:18px"></div>'
+    + (convention ? `<div class="callout"><p>${esc(convention)}</p></div>` : '') + terms(['S&P 500', 'Dividend']) + '<div class="spacer"></div>'
     + `<div class="sumgrid">${sumCard}</div>` + table
-    + `<p class="muted small" style="margin-top:14px">${mode === 'live' ? 'Demo picks are stored separately and never appear in live results.' : 'These are demo picks on synthetic data. Live picks are stored separately.'}</p>`;
+    + `<p class="muted small spaced">${mode === 'live' ? 'Demo picks are stored separately and never appear in live results.' : 'These are demo picks on synthetic data. Live picks are stored separately.'}</p>`;
   return 'Track record';
 }
 
@@ -328,9 +328,9 @@ async function viewSources() {
     + `<div class="callout"><p>A stock is only eligible for a ranking when the inputs that ranking needs are present and current. “Empty” means the provider answered and has no records (for example, a company that pays no dividend). “Rate limited”, “unavailable” or “invalid” mean the data could not be checked, so the stock is excluded rather than assumed to be fine. “Retained” means today’s request failed and the last good value is shown with its original date.</p></div>`
     + `<div class="coverage"><span>Benchmark SPY: <b>${esc(d.benchmark?.status || '—')}</b>, last bar ${fmtDate(d.benchmark?.lastBar)}</span>${keys.map((k) => `<span>${L[k]}: <b>${cnt(k)}</b> of ${rows.length} ok</span>`).join('')}</div>`
     + (rows.length ? wrapTable('Input status per stock', `<thead><tr><th scope="col">Stock</th>${keys.map((k) => `<th scope="col">${L[k]}</th>`).join('')}</tr></thead><tbody>
-      ${rows.map((r) => `<tr><th scope="row">${tk(r.ticker)}</th>${keys.map((k) => { const v = r.inputs?.[k]; return `<td title="${esc([v?.source, v?.note].filter(Boolean).join(' — '))}">${v ? `${stChip(v)}<div class="muted small num">${v.observedAt ? fmtDate(v.observedAt) : ''}</div>` : '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody>`)
+      ${rows.map((r) => `<tr><th scope="row">${tk(r.ticker)}</th>${keys.map((k) => { const v = r.inputs?.[k]; return `<td title="${esc([v?.source, v?.note].filter(Boolean).join('; '))}">${v ? `${stChip(v)}<div class="muted small num">${v.observedAt ? fmtDate(v.observedAt) : ''}</div>` : '<span class="muted">—</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody>`)
       : stateBox('No stocks to check', '<p>The watchlist is empty, so there are no inputs to report.</p>', `<a class="btn ghost" href="#/watchlist">${readOnly ? 'View' : 'Edit'} watchlist</a>`))
-    + '<p class="muted small" style="margin-top:12px">“Retained” values come from an earlier refresh. Hover a cell for its source and notes. Live sources: SEC EDGAR (financials, filings), FMP / Nasdaq.com / Yahoo (prices, dividends).</p>';
+    + '<p class="muted small spaced">“Retained” values come from an earlier refresh. Hover a cell for its source and notes. Live sources: SEC EDGAR (financials, filings), FMP / Nasdaq.com / Yahoo (prices, dividends).</p>';
   return 'Sources';
 }
 
@@ -340,8 +340,8 @@ async function viewWatchlist(params) {
   const wl = STATE?.coverage?.watchlist || [];
   const TYPE = { operating: 'Operating company', bank: 'Bank', reit: 'REIT', insurance: 'Insurance' };
   app.innerHTML = head('Watchlist', `The ${plural(wl.length, 'company', 'companies')} the rankings choose from. Banks, REITs and insurers are listed separately and do not receive operating-company scores.`)
-    + `<section class="card" style="margin-bottom:20px" aria-labelledby="add-h"><h4 id="add-h">Add a company</h4><form class="inline" id="addform">
-        <label>Ticker<input name="ticker" required maxlength="10" autocomplete="off" autocapitalize="characters" value="${esc(params.get('add') || '')}" style="text-transform:uppercase"></label>
+    + `<section class="card addcard" aria-labelledby="add-h"><h4 id="add-h">Add a company</h4><form class="inline" id="addform">
+        <label>Ticker<input name="ticker" required maxlength="10" autocomplete="off" autocapitalize="characters" value="${esc(params.get('add') || '')}" class="upper"></label>
         <label>Name<input name="name" placeholder="Optional"></label>
         <label>Sector<select name="sector" required>${(cfg.sectors || []).map((s) => `<option>${esc(s)}</option>`).join('')}</select></label>
         <label>Type<select name="type">${Object.entries(TYPE).map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
@@ -381,11 +381,11 @@ async function viewMethod() {
   const cat = 'dividend', sc = scoring?.[cat];
   if (!sc) throw new ApiError('Scoring configuration is missing from /api/config.', 500);
   app.innerHTML = head('How the scores work', `Every score comes from fixed, published rules. Nothing is decided by opinion or by AI. Each factor earns points between zero and its weight, based on a measurable number (for example, dividend yield between 0% and 5%). The score is earned points divided by total weight, scaled to 100. ${readOnly ? 'The published weights are shown below.' : 'Changes to weights take effect when you save.'}`)
-    + terms(['Score']) + '<div style="height:18px"></div>'
-    + `<section class="card" aria-labelledby="w-h"><div class="sechead" style="margin:0"><h2 id="w-h">Dividend weights</h2><p>Minimum score ${esc(sc.minScore)}${overrides?.[cat] ? ' · <span class="chip warn">Custom weights</span>' : ''}</p></div>
+    + terms(['Score']) + '<div class="spacer"></div>'
+    + `<section class="card" aria-labelledby="w-h"><div class="sechead flush"><h2 id="w-h">Dividend weights</h2><p>Minimum score ${esc(sc.minScore)}${overrides?.[cat] ? ' <span class="chip warn">Custom weights</span>' : ''}</p></div>
       <form class="weights" data-cat="${cat}">${Object.entries(sc.weights).map(([k, v]) => `<div class="w"><label for="w-${k}">${esc(FACTOR_NAME[k] || k)} <span class="muted small">(default ${esc(defaults?.[cat]?.weights?.[k])})</span></label><input id="w-${k}" type="range" min="0" max="100" value="${v}" name="${k}"><input type="number" min="0" max="100" value="${v}" data-n="${k}" aria-label="${esc(FACTOR_NAME[k] || k)} weight"></div>`).join('')}
         <div class="actions"><button class="btn">Save and re-score</button><button type="button" class="btn ghost" data-reset="${cat}">Reset defaults</button></div></form></section>
-      ${rules ? `<section class="block" aria-labelledby="rules-h"><h2 id="rules-h" class="sub" style="margin-top:0">Rules</h2><ul class="rules">${rules}</ul>` : ''}
+      ${rules ? `<section class="block" aria-labelledby="rules-h"><h2 id="rules-h" class="sub">Rules</h2><ul class="rules">${rules}</ul>` : ''}
       <p class="rule">Eligible: nonfinancial operating companies paying a regular dividend. Required data: yield, payout, FCF, consistency. Banks, REITs and insurers are listed separately until sector metrics exist. Payments classified as special are excluded.</p>${rules ? '</section>' : ''}`;
   if (readOnly) {
     app.querySelectorAll('form.weights input').forEach(input => { input.disabled = true; });
@@ -394,7 +394,7 @@ async function viewMethod() {
   app.querySelectorAll('form.weights').forEach((f) => {
     f.querySelectorAll('input[type=range]').forEach((rg) => rg.addEventListener('input', () => { f.querySelector(`[data-n="${rg.name}"]`).value = rg.value; }));
     f.querySelectorAll('input[type=number]').forEach((n) => n.addEventListener('input', () => { f.querySelector(`[name="${n.dataset.n}"]`).value = n.value; }));
-    f.addEventListener('submit', async (e) => { e.preventDefault(); const w = {}; f.querySelectorAll('input[type=number]').forEach((n) => (w[n.dataset.n] = Number(n.value))); const res = await post('/api/weights', { category: f.dataset.cat, weights: w }); toast(res.error || 'Weights saved — rankings re-scored'); if (!res.error) route(); });
+    f.addEventListener('submit', async (e) => { e.preventDefault(); const w = {}; f.querySelectorAll('input[type=number]').forEach((n) => (w[n.dataset.n] = Number(n.value))); const res = await post('/api/weights', { category: f.dataset.cat, weights: w }); toast(res.error || 'Weights saved and rankings re-scored'); if (!res.error) route(); });
     f.querySelector('[data-reset]').addEventListener('click', async () => { const res = await post('/api/weights', { category: f.dataset.cat, reset: true }); toast(res.error || 'Defaults restored'); if (!res.error) route(); });
   });
   return 'Method';
@@ -450,7 +450,7 @@ $('#refresh-btn').addEventListener('click', async () => {
   const b = $('#refresh-btn'); b.disabled = true; b.textContent = 'Refreshing…'; b.setAttribute('aria-busy', 'true');
   const r = await post('/api/refresh', { scope: 'daily' });
   b.disabled = false; b.textContent = 'Refresh'; b.removeAttribute('aria-busy');
-  toast(r.error ? `Refresh failed: ${r.error}` : r.busy ? `Already running: ${r.running}` : r.failed ? `Refresh failed (${r.failed}) — kept rankings from ${fmtDate(r.asOf)}` : `Refreshed — as of ${fmtDate(r.asOf)}, ${plural(r.changes ?? 0, 'change')}`);
+  toast(r.error ? `Refresh failed: ${r.error}` : r.busy ? `Already running: ${r.running}` : r.failed ? `Refresh failed (${r.failed}). Kept rankings from ${fmtDate(r.asOf)}` : `Refreshed as of ${fmtDate(r.asOf)}, ${plural(r.changes ?? 0, 'change')}`);
   STATE = null;
   route();
 });
