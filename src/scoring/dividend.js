@@ -204,8 +204,10 @@ export function scoreDividend(s, cfg, asOf) {
     else {
       f.fraction = Object.keys(M).reduce((s, k) => s + (g[k] == null ? 0 : ramp(g[k], R.growth.zero, R.growth.full)) * M[k], 0);
       f.value = g.y5 ?? g.y3 ?? g.y1;
-      f.details = { growth1y: round(g.y1, 4), growth3y: round(g.y3, 4), growth5y: round(g.y5, 4), splitAdjusted: true, basis: 'Annualized regular run-rate (latest payment × frequency), split-adjusted amounts' };
-      f.rule = `CAGR of regular dividend per share, split-adjusted: 1-yr ${M.y1 * 100}%, 3-yr ${M.y3 * 100}%, 5-yr ${M.y5 * 100}% of the factor. ≤${R.growth.zero * 100}% → 0, ≥${R.growth.full * 100}%/yr → full.`;
+      const bases = new Set(regs.filter(d => d.exDate <= asOf).map(d => d.splitAdjusted ?? null));
+      const splitAdjusted = bases.size === 1 ? [...bases][0] : null;
+      f.details = { growth1y: round(g.y1, 4), growth3y: round(g.y3, 4), growth5y: round(g.y5, 4), splitAdjusted, basis: 'Annualized regular run-rate (latest payment × frequency)' };
+      f.rule = `CAGR of regular dividend per share: 1-yr ${M.y1 * 100}%, 3-yr ${M.y3 * 100}%, 5-yr ${M.y5 * 100}% of the factor. ≤${R.growth.zero * 100}% → 0, ≥${R.growth.full * 100}%/yr → full.`;
     }
     out.factors.push(f);
   }

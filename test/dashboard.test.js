@@ -1,0 +1,61 @@
+// Render the same scripts as the browser with a minimal DOM and synthetic API fixtures.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const script = readFileSync('public/app.js', 'utf8');
+async function render(path, body, status = 200) {
+  const app = { addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] };
+  const document = { querySelector: () => app, querySelectorAll: () => [] };
+  const fetch = async url => url === '/api/state' ? Response.json({ mode: 'demo' }) : Response.json(body, { status });
+  await runInNewContext(script, { document, window: app, location: { hash: '#' + path }, fetch, setTimeout, clearTimeout, URLSearchParams });
+  return app.innerHTML;
+}
+
+test('ticker handles partial histories, unknown basis and resumed dividends', async () => {
+  const html = await render('/stock/TEST', {
+    snapshot: { name: 'Synthetic', inputs: { dividendFinancials: { basis: 'fiscal-year' } }, dividends: [
+      { kind: 'regular', amount: 1 }, { kind: 'regular', amount: 0.1234, exDate: '2020-01-01', splitAdjusted: true },
+    ] },
+    dividend: { factors: [
+      { key: 'yield', weight: 0, points: 0, details: { attribution: {} } },
+      { key: 'consistency', details: { suspensions: [{ from: '2020-01-01', resumed: '2021-01-01' }] } },
+      { key: 'growth', details: { growth1y: 0.125 } },
+    ] },
+  });
+  for (const token of ['Resumed Jan 1, 2021', '$0.1234', '0 / 0', '1-year', '12.5%', 'FY', 'Split-adjusted', 'Unknown']) assert.ok(html.includes(token), token);
+  assert.doesNotMatch(html, /\[object Object\]|undefined|NaN|TTM/);
+});
+
+test('one qualifying stock and incomplete exclusion metadata still render', async () => {
+  const html = await render('/dividends', { top: { name: 'Synthetic', score: 63.2 }, table: [{ ticker: 'TEST', excluded: true }] });
+  assert.match(html, /Synthetic ranks first/);
+  assert.doesNotMatch(html, /followed by|undefined/);
+});
+
+test('payment history preserves small per-share amounts and excludes undated rows from annual sums', async () => {
+  const html = await render('/stock/TEST', { snapshot: { dividends: [
+    { kind: 'regular', amount: 0.000025, exDate: '2020-02-01' },
+    { kind: 'regular', amount: 0.25, exDate: '2020-01-01' },
+    { kind: 'regular', amount: 0.5 },
+  ] } });
+  assert.match(html, /\$0\.000025/);
+  assert.match(html, /\$0\.250025/);
+});
+
+test('404 offers to add the ticker and 500 offers a retry', async () => {
+  const unknown = await render('/stock/TEST', { error: 'No data' }, 404);
+  assert.match(unknown, /watchlist\?add=TEST/);
+  const failed = await render('/stock/TEST', { error: 'Unavailable' }, 500);
+  assert.match(failed, /data-retry/);
+  assert.doesNotMatch(failed, /watchlist\?add=/);
+});
+
+test('empty rankings and non-payers have distinct empty states', async () => {
+  assert.match(await render('/dividends', null), /Press Refresh/);
+  const html = await render('/stock/TEST', { snapshot: {}, dividend: { reason: 'Pays no regular dividend' } });
+  assert.match(html, /Pays no regular dividend/);
+  assert.match(html, /No dividend records/);
+  assert.doesNotMatch(html, /\$0\.00|0\.0%|undefined|NaN/);
+});

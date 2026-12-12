@@ -80,8 +80,11 @@ async function api(req, res, url) {
     const s = snaps[t];
     if (!s) return ok(res, { error: `No data for ${t}. Add it to the watchlist and refresh.` }, 404);
     const det = snaps.__details?.[t] || {};
+    // Legacy snapshots and unlabeled providers have no verifiable split basis.
+    const dividends = (s.dividends || []).map(row => ({ ...row, splitAdjusted: row.splitAdjusted ?? null }));
+    const close = s.price?.last ?? s.price?.close;
     return ok(res, {
-      snapshot: { ticker: t, name: s.name, dividends: s.dividends, price: { close: s.price?.close, date: s.price?.date }, inputs: s.inputs, sources: s.sources }, dividend: det.dividend,
+      snapshot: { ticker: t, name: s.name, dividends, price: { close: Number.isFinite(close) ? close : null, date: s.price?.date ?? null }, inputs: s.inputs, sources: s.sources }, dividend: det.dividend,
       inWatchlist: st.watchlist.some((w) => w.ticker === t), changes: changes.filter((c) => c.ticker === t).slice(0, 30), picks: history.filter((x) => x.ticker === t),
     });
   }

@@ -175,7 +175,7 @@ export function demoSnapshot(entry, asOf, ctx) {
     marketCap, sharesOut: shares,
     balance: { totalDebt: netDebt + cash, cash, equity: L.revenue * 0.4, asOf: ttmEnd },
     financials: { annual, ttm, ttmEnd, ttmBasis: 'ttm', ttmNote: null, ttmDividend: ttm, ttmDividendEnd: ttmEnd, fiscalYearEnd: `${fyEnd}-12-31`, filedAt: `${fyEnd + 1}-02-15` },
-    dividends,
+    dividends: dividends.map(row => ({ ...row, splitAdjusted: false })),
     earnings: { last: { date: lastDate, epsActual: null, epsEstimate: null, surprisePct: surprise }, next: { date: nextEarn, status: confirmed ? 'confirmed' : 'estimated', confirmed } },
     events: evs,
     inputs: {

@@ -51,6 +51,25 @@ test('demo refresh and legacy files expose only dividend features', { timeout: 1
   }
   assert.equal((await post('refresh', { scope: 'themes' })).status, 400);
   assert.equal((await post('weights', { category: 'longTerm', reset: true })).status, 400);
+  assert.equal((await fetch(base + '/api/stock/UNKNOWN')).status, 404);
+  const snapshots = join(dir, 'demo', 'snapshots.json');
+  const saved = readFileSync(snapshots, 'utf8');
+  const fixture = JSON.parse(saved);
+  const ticker = ranking.top.ticker;
+  await t.test('ticker close matches the stored latest close and is explicitly null if missing', async () => {
+    assert.equal(stock.snapshot.price.close, fixture[ticker].price.last);
+    fixture[ticker].price = { date: stock.snapshot.price.date };
+    writeFileSync(snapshots, JSON.stringify(fixture));
+    assert.equal((await get('stock/' + ticker)).snapshot.price.close, null);
+  });
+  await t.test('ticker preserves per-row split flags and marks legacy basis unknown', async () => {
+    fixture[ticker].dividends = [true, false, undefined].map(splitAdjusted => ({ ...stock.snapshot.dividends[0], splitAdjusted }));
+    writeFileSync(snapshots, JSON.stringify(fixture));
+    const result = await get('stock/' + ticker);
+    assert.deepEqual(result.snapshot.dividends.map(row => row.splitAdjusted), [true, false, null]);
+    assert.ok(stock.snapshot.dividends.every(row => row.splitAdjusted === false));
+  });
+  writeFileSync(snapshots, saved);
   const file = join(dir, 'demo', 'state.json');
   const state = JSON.parse(readFileSync(file));
   assert.deepEqual(Object.keys(state.rankings), ['dividend']);

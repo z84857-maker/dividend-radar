@@ -467,3 +467,31 @@ test('a reorganized registrant keeps its own facts and gains the predecessor\'s 
   const m = mergeCompanyFacts(cur, old).facts['us-gaap'].Revenues.units.USD;
   assert.equal(m.length, 2); assert.equal(m.find((x) => x.end === '2026-09-30').val, 3);
 });
+
+test('FMP identifies adjusted amounts and raw fallback rows separately', () => {
+  const rows = normalizeDividends([
+    { date: '2020-01-01', adjDividend: 0.25, dividend: 1 },
+    { date: '2020-04-01', dividend: 0.25 },
+  ]);
+  assert.deepEqual(rows.map(r => [r.amount, r.splitAdjusted]), [[0.25, true], [0.25, false]]);
+});
+
+test('split transformations identify adjusted rows without changing later source amounts', async () => {
+  const { splitAdjust } = await import('../src/providers/yahoo.js');
+  const { mergeDividendHistory } = await import('../src/providers/live.js');
+  const rows = splitAdjust([{ exDate: '2020-01-01', amount: 2 }, { exDate: '2021-01-01', amount: 1 }], [{ date: '2020-06-01', ratio: 2 }]);
+  assert.deepEqual(rows.map(d => d.splitAdjusted), [true, null]);
+  const history = mergeDividendHistory([{ exDate: '2021-01-01', kind: 'regular', amount: 1 }], [{ end: '2019-12-31', dps: 2 }, { end: '2021-12-31', dps: 2 }]);
+  assert.ok(history[0].synthetic && history[0].splitAdjusted);
+});
+
+test('growth metadata never assumes that mixed or legacy histories are adjusted', () => {
+  const dividends = quarterly(0.8, 10);
+  for (const flag of [null, true, false, 'mixed']) {
+    const rows = dividends.map((row, i) => ({ ...row, splitAdjusted: flag === 'mixed' ? i % 2 === 0 : flag }));
+    const result = scoreDividend(snap('TSTX', { dividends: rows }), scoring.dividend, AS_OF);
+    const growth = result.factors.find(f => f.key === 'growth');
+    assert.equal(growth.details.splitAdjusted, flag === 'mixed' ? null : flag);
+    if (flag !== true) assert.doesNotMatch(growth.details.basis + growth.rule, /split-adjusted/);
+  }
+});

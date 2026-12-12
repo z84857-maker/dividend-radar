@@ -53,7 +53,7 @@ const SPECIAL_WORDS = ['special', 'supplemental', 'one-time', 'one time', 'extra
 export function normalizeDividends(rows = []) {
   return rows.filter((d) => (d.adjDividend ?? d.dividend) > 0).map((d) => {
     const tag = `${d.label || ''} ${d.frequency || ''}`.toLowerCase();
-    return { exDate: d.date, payDate: d.paymentDate || null, amount: Number(d.adjDividend ?? d.dividend), kind: SPECIAL_WORDS.some((w) => tag.includes(w)) ? 'special' : 'regular', label: d.frequency || d.label || null };
+    return { exDate: d.date, payDate: d.paymentDate || null, amount: Number(d.adjDividend ?? d.dividend), splitAdjusted: d.adjDividend != null, kind: SPECIAL_WORDS.some((w) => tag.includes(w)) ? 'special' : 'regular', label: d.frequency || d.label || null };
   }).sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
 }
 const parseFmpHistory = (rows) => (Array.isArray(rows) ? rows : rows?.historical || []).map((x) => ({ d: x.date, o: x.open, h: x.high, l: x.low, c: x.close, v: x.volume })).filter((x) => x.d && x.c > 0).sort((a, b) => (a.d < b.d ? -1 : 1));
@@ -282,9 +282,9 @@ export function mergeDividendHistory(recent, dpsHistory) {
   const synth = [];
   for (const y of dpsHistory) for (const back of [270, 180, 90, 0]) {
     const d = addDays(y.end, -back);
-    if (d < cutoff) synth.push({ exDate: d, amount: +(y.dps * scale / 4).toFixed(6), kind: 'regular', label: 'SEC 10-K annual DPS ÷ 4 (date approximate)', synthetic: true });
+    if (d < cutoff) synth.push({ exDate: d, amount: +(y.dps * scale / 4).toFixed(6), kind: 'regular', label: 'SEC 10-K annual DPS ÷ 4 (date approximate)', synthetic: true, splitAdjusted: scale !== 1 ? true : null });
   }
-  for (const qq of dpsHistory.quarters || []) if (qq.end < cutoff) synth.push({ exDate: qq.end, amount: +(qq.dps * scale).toFixed(6), kind: 'regular', label: 'SEC 10-Q quarterly DPS (date approximate)', synthetic: true });
+  for (const qq of dpsHistory.quarters || []) if (qq.end < cutoff) synth.push({ exDate: qq.end, amount: +(qq.dps * scale).toFixed(6), kind: 'regular', label: 'SEC 10-Q quarterly DPS (date approximate)', synthetic: true, splitAdjusted: scale !== 1 ? true : null });
   return [...synth, ...recent].sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
 }
 
