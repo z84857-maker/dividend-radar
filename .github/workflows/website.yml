@@ -5,7 +5,8 @@ on:
   schedule:
     - cron: '37 9-16,18,20,22 * * 1-5'
       timezone: America/New_York
-    - cron: '37 12 * * 0,6'
+    # Allow 84 minutes of scheduler delay before the 12:37 pm ET weekend target.
+    - cron: '13 11 * * 0,6'
       timezone: America/New_York
   workflow_dispatch:
 permissions:
