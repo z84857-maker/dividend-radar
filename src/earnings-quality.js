@@ -27,7 +27,7 @@ const disclosures = [
 // Read alongside MD&A, Operating Activities. A reversal in a cash-flow line
 // does not establish that a particular invoice was collected.
 const evidence = {
-  '2025-06-29': 'H1 contract assets still absorbed $2,178m. Management cited milestone timing. The cash flow statement also adds back $1,615m in program losses.',
+  '2025-06-29': 'H1 contract assets still absorbed $2,178m. Management cited milestone timing. The Consolidated Statements of Cash Flows also add back $1,615m on the Program losses line.',
   '2025-12-31': 'The full-year contract asset drag narrowed to $283m, but receivables absorbed $1,550m. Management also cited payment timing and lower tax payments.',
   '2026-03-29': 'Receivables released $1,579m in Q1, while new contract assets absorbed $2,884m.',
   '2026-06-28': 'Management attributed the H1 recovery in part to customer receipts. This supports a timing component, without tracing individual invoices.',
@@ -43,7 +43,7 @@ export function earningsQuality(asOf) {
       ...filing, ytd: { ...ytd }, previousUrl: prior?.url ?? null,
       kind: quarter === 1 ? 'reported' : 'calculated',
       basis: quarter === 1 ? 'Q1 10-Q' : quarter === 4 ? '10-K less nine months' : '10-Q YTD less prior YTD',
-      assessment: null, followUp: [],
+      assessment: null, status: null, followUp: [],
     };
     for (const key of fields) {
       row[key] = quarter === 1 ? ytd[key] : prior ? ytd[key] - prior.ytd[key] : null;
@@ -53,13 +53,16 @@ export function earningsQuality(asOf) {
     if (end === '2025-03-30') {
       row.followUp = disclosures.filter(d => evidence[d.end] && d.filed <= asOf)
         .map(({ filed, url, end }) => ({ filed, url, note: evidence[end] }));
-      row.assessment = 'Management cited milestones, insurance costs and employee payment timing. Contract assets took $853m more cash YoY. Receivables, inventory and payables offset $452m, $21m and $379m respectively. ' +
+      row.status = row.followUp.some(d => d.filed === '2026-07-23') ? 'timing' : 'unresolved';
+      row.assessment = `Management cited milestones, insurance costs and employee payment timing. Contract assets took $${-row.contractAssetsChange}m more cash YoY. Receivables, inventory and payables offset $${row.receivablesChange}m, $${row.inventoryChange}m and $${row.payablesChange}m respectively. ` +
         (row.followUp.at(-1)?.note ?? 'Timing unresolved.');
     }
     if (end === '2026-09-27') {
-      row.assessment = 'Unresolved. Contract assets swung from a $947m inflow to an $861m outflow. Receivables and inventory improved $798m and $474m YoY, while payables contributed $65m less. Management cited stronger nine-month receipts and lower tax payments. No later filing confirms collection or a persistent divergence.';
+      row.status = 'unresolved';
+      row.assessment = `Unresolved. Contract assets swung from a $${base.contractAssets}m inflow to an $${-row.contractAssets}m outflow. Receivables and inventory improved $${row.receivablesChange}m and $${row.inventoryChange}m YoY, while payables contributed $${-row.payablesChange}m less. Management cited stronger nine-month receipts and lower tax payments. No later filing confirms collection or a persistent divergence.`;
     }
     rows.push(row);
   }
+  if (rows.length > 4) rows.at(-1).summary = `No persistent divergence confirmed through ${rows.at(-1).end} in filings available by ${asOf}.`;
   return rows;
 }

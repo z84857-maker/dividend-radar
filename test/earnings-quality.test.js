@@ -26,3 +26,10 @@ test('neither results nor later evidence leak before filing', () => {
   assert.equal(later.followUp.at(-1).filed, '2026-07-23');
   assert.ok(later.followUp.every(x => x.filed <= '2026-07-23' && x.url.startsWith('https://www.sec.gov/')));
 });
+
+test('a timing designation requires evidence in later filings', () => {
+  const rows = earningsQuality('2026-12-11');
+  assert.deepEqual(rows.filter(r => r.flag).map(r => r.status), ['timing', 'unresolved']);
+  assert.equal(earningsQuality('2025-04-22').at(-1).status, 'unresolved');
+  assert.match(rows.at(-1).summary, /no persistent divergence/i);
+});
