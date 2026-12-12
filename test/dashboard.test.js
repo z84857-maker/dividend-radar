@@ -87,3 +87,21 @@ test('sticky header height is published for scroll offsets', async () => {
   assert.equal(observed, header);
   assert.equal(set['--header-h'], '89px');
 });
+
+test('a chart with a cut year marks its columns container so every column reserves the Cut line', async () => {
+  const dividends = ['2020-03-01', '2021-03-01', '2022-03-01'].map(exDate => ({ kind: 'regular', amount: 0.5, exDate }));
+  const cut = await render('/stock/TEST', { snapshot: { dividends }, dividend: { factors: [{ key: 'consistency', details: { cuts: [{ date: '2021-03-01' }] } }] } });
+  assert.match(cut, /class="cols has-cut"/);
+  assert.match(cut, /2021<span class="cutmark">Cut<\/span>/);
+  const plain = await render('/stock/TEST', { snapshot: { dividends } });
+  assert.match(plain, /class="cols"/);
+});
+
+test('read-only snapshot explains an empty watchlist without asking for edits it hides', async () => {
+  const app = { addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] };
+  const document = { documentElement: { hasAttribute: (a) => a === 'data-static', style: { setProperty() {} } }, querySelector: () => app, querySelectorAll: () => [] };
+  const fetch = async (url) => Response.json(url === './api/state.json' ? { mode: 'demo', coverage: { watchlist: [] } } : { sectors: [] });
+  await runInNewContext(script, { document, window: app, location: { hash: '#/watchlist' }, fetch, setTimeout, clearTimeout, URLSearchParams });
+  assert.match(app.innerHTML, /snapshot/i);
+  assert.doesNotMatch(app.innerHTML, /Add a ticker above|reset to the default list/);
+});
