@@ -219,9 +219,9 @@ function annualChart(rows, asOf, cuts) {
   const max = Math.max(...years.map((e) => e.sum)) || 1;
   const anyEst = years.some((e) => e.est), anyPartial = years.some((e) => e.y === curY);
   const label = `Regular dividends per share by year, ${years[0].y} to ${years.at(-1).y}: ${years.map((e) => `${e.y} ${perShare(e.sum)}${e.y === curY ? ' to date' : ''}${cutYears.has(e.y) ? ' (cut)' : ''}`).join(', ')}.`;
-  return `<figure class="annual"><div class="cols" role="img" aria-label="${esc(label)}">${years.map((e, i) => `<div class="col ${i % 2 ? 'odd' : ''}" title="${e.y}: ${perShare(e.sum)} from ${plural(e.n, 'payment')}${e.y === curY ? ' (year to date)' : ''}${e.est ? ', includes estimates' : ''}${cutYears.has(e.y) ? ', dividend cut this year' : ''}">
+  return `<figure class="annual"><div class="cols${years.some((e) => cutYears.has(e.y)) ? ' has-cut' : ''}" role="img" aria-label="${esc(label)}">${years.map((e, i) => `<div class="col ${i % 2 ? 'odd' : ''}" title="${e.y}: ${perShare(e.sum)} from ${plural(e.n, 'payment')}${e.y === curY ? ' (year to date)' : ''}${e.est ? ', includes estimates' : ''}${cutYears.has(e.y) ? ', dividend cut this year' : ''}">
       ${i === years.length - 1 || i === 0 ? `<span class="val">${perShare(e.sum)}</span>` : ''}
-      <span class="b ${e.y === curY ? 'partial' : ''} ${e.est ? 'est' : ''} ${cutYears.has(e.y) ? 'cut' : ''}" style="height:${Math.max(2, Math.round((e.sum / max) * 100))}%"></span>
+      <span class="b ${e.y === curY ? 'partial' : ''} ${e.est ? 'est' : ''} ${cutYears.has(e.y) ? 'cut' : ''}" style="height:${Math.max(1, (e.sum / max) * 100).toFixed(2)}%"></span>
       <span class="yr">${e.y}${cutYears.has(e.y) ? '<span class="cutmark">Cut</span>' : ''}</span></div>`).join('')}</div>
     <figcaption class="legend"><span><i aria-hidden="true"></i>Regular dividends per share, by year of the listed date</span><span>${splitLabel}</span>${anyPartial ? `<span><i class="partial" aria-hidden="true"></i>${esc(curY)} to date</span>` : ''}${anyEst ? '<span><i class="est" aria-hidden="true"></i>Includes estimated or filing-dated amounts</span>' : ''}${cutYears.size ? '<span><i class="cut" aria-hidden="true"></i>Year with a recorded cut, marked Cut</span>' : ''}</figcaption></figure>`;
 }
@@ -348,7 +348,9 @@ async function viewWatchlist(params) {
         <div class="actions"><button class="btn">Add to watchlist</button><button type="button" class="btn ghost" id="resetwl">Reset to default list</button></div></form></section>`
     + (wl.length ? wrapTable('Companies on the watchlist', `<thead><tr><th scope="col">Ticker</th><th scope="col">Name</th><th scope="col">Sector</th><th scope="col">Type</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody>
       ${wl.map((w) => `<tr><th scope="row">${tk(w.ticker)}</th><td>${esc(w.name)}</td><td>${esc(w.sector)}</td><td>${esc(TYPE[w.type] || w.type)}</td><td class="n"><button type="button" class="btn ghost small" data-rm="${esc(w.ticker)}" aria-label="Remove ${esc(w.ticker)} from watchlist">Remove</button></td></tr>`).join('')}</tbody>`)
-      : stateBox('Your watchlist is empty', '<p>Add a ticker above, or reset to the default list, to start ranking dividend payers.</p>'));
+      : readOnly
+        ? stateBox('No companies in this snapshot', '<p>This published snapshot was built from an empty watchlist, so there are no dividend payers to rank. This read-only copy cannot change the watchlist.</p>')
+        : stateBox('Your watchlist is empty', '<p>Add a ticker above, or reset to the default list, to start ranking dividend payers.</p>'));
   if (readOnly) return 'Watchlist';
   async function saveWatchlist(body, button) {
     if (button) button.disabled = true;

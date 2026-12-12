@@ -273,16 +273,19 @@ table.mini th, table.mini td { padding: var(--space-xs) 10px; font-size: var(--t
 
 /* ---------- paid-by-year chart (ticker page) ---------- */
 .annual { margin: 0 0 var(--space-lg); padding: 20px 0 var(--space-sm); border-top: 2px solid var(--color-ink); border-bottom: 1px solid var(--color-rule); }
-.annual .cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-xs); height: 200px; align-items: end; }
-.annual .col { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; align-items: end; justify-items: center; min-width: 0; }
+/* Every column uses the same fixed rows (amount label, plot, year axis), so a bar's percentage height means the same
+   number of pixels in every column and all bars stand on one baseline. A chart with a cut reserves the Cut line everywhere. */
+.annual .cols { --chart-val: 24px; --chart-yr: 32px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: var(--space-xs); height: 220px; align-items: end; }
+.annual .cols.has-cut { --chart-yr: 50px; }
+.annual .col { display: grid; grid-template-rows: var(--chart-val) minmax(0, 1fr) var(--chart-yr); height: 100%; align-items: end; justify-items: center; min-width: 0; }
 /* Amount labels are zero-width flex boxes: flex overflow is unsafe, so a label wider than its bar spills inward, never past the chart edge. */
-.annual .col .val { display: flex; justify-content: center; width: 0; font-size: var(--text-xs); font-weight: 600; color: var(--color-ink); font-variant-numeric: tabular-nums; white-space: nowrap; margin-bottom: 6px; grid-row: 1; }
+.annual .col .val { display: flex; justify-content: center; width: 0; font-size: var(--text-xs); font-weight: 600; color: var(--color-ink); font-variant-numeric: tabular-nums; white-space: nowrap; line-height: 18px; align-self: end; margin-bottom: 6px; grid-row: 1; }
 .annual .col:first-child .val { justify-self: start; justify-content: flex-start; }
-.annual .col .b { grid-row: 2; align-self: end; width: 100%; max-width: 40px; background: var(--color-accent); border-radius: 3px 3px 0 0; }
+.annual .col .b { grid-row: 2; align-self: end; min-height: 2px; width: 100%; max-width: 40px; background: var(--color-accent); border-radius: 3px 3px 0 0; }
 .annual .col .b.partial { background: var(--color-accent-soft); box-shadow: inset 0 0 0 1.5px var(--color-accent); }
 .annual .col .b.est { background: repeating-linear-gradient(135deg, var(--color-accent) 0 3px, var(--color-accent-soft) 3px 6px); }
 .annual .col .b.cut { background: var(--color-bad); }
-.annual .col .yr { grid-row: 3; font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; margin-top: 6px; border-top: 1px solid var(--color-ink); width: 100%; text-align: center; padding-top: 6px; }
+.annual .col .yr { grid-row: 3; align-self: start; line-height: 18px; font-size: var(--text-xs); color: var(--color-muted); font-variant-numeric: tabular-nums; margin-top: 6px; border-top: 1px solid var(--color-ink); width: 100%; text-align: center; padding-top: 6px; }
 .annual .col .cutmark { display: block; color: var(--color-bad); font-weight: 600; }
 .annual .legend { display: flex; flex-wrap: wrap; gap: var(--space-2xs) 20px; margin-top: var(--space-sm); font-size: var(--text-xs); color: var(--color-muted); }
 .annual .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; vertical-align: -1px; background: var(--color-accent); }
@@ -291,7 +294,7 @@ table.mini th, table.mini td { padding: var(--space-xs) 10px; font-size: var(--t
 .annual .legend i.cut { background: var(--color-bad); }
 .annual .col:last-child .val { justify-self: end; justify-content: flex-end; }
 @media (max-width: 560px) {
-  .annual .cols { gap: var(--space-2xs); height: 168px; }
+  .annual .cols { gap: var(--space-2xs); height: 196px; }
   .annual .col:nth-last-child(n+11) { display: none; }
   .annual .col .yr { font-size: 11px; }
   .annual .col:not(:last-child) .yr { color: transparent; }

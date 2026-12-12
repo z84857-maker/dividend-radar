@@ -57,3 +57,12 @@ test('static site publishes the self-hosted fonts the stylesheet loads', () => {
   assert.ok(existsSync('public/fonts/OFL.txt'));
   assert.match(builder, /cpSync\(join\('public', 'fonts'\), join\(out, 'fonts'\)/);
 });
+
+// Every column of the paid-by-year chart must give its bar the same plot height, or bars stop being
+// proportional and a cut year's baseline rises (Codex review of PR #5). Label rows are fixed, never auto.
+test('annual chart columns share fixed label rows so bars keep one baseline and scale', () => {
+  const col = rule('.annual .col');
+  assert.match(col, /grid-template-rows:\s*var\(--chart-val\)\s+minmax\(0,\s*1fr\)\s+var\(--chart-yr\)/);
+  assert.doesNotMatch(col, /\bauto\b/);
+  assert.match(rule('.annual .cols.has-cut'), /--chart-yr:/);
+});
