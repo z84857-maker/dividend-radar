@@ -73,3 +73,17 @@ test('snapshot news filters by ticker, escapes filing text and shows quote time'
   const list = await render('/dividends', {}, 200, updates);
   assert.match(list, /href="https:\/\/www.sec.gov\/Archives\/OTHER"/);
 });
+
+test('sticky header height is published for scroll offsets', async () => {
+  const set = {};
+  const header = { getBoundingClientRect: () => ({ height: 88.4 }) };
+  const app = { addEventListener() {}, setAttribute() {}, querySelectorAll: () => [] };
+  const document = { documentElement: { hasAttribute: () => false, style: { setProperty: (k, v) => { set[k] = v; } } },
+    querySelector: (s) => (s === 'header.top' ? header : app), querySelectorAll: () => [] };
+  let observed;
+  class ResizeObserver { constructor(cb) { this.cb = cb; } observe(el) { observed = el; this.cb(); } }
+  await runInNewContext(script, { document, window: app, location: { hash: '#/method' }, ResizeObserver,
+    fetch: async () => Response.json({}), setTimeout, clearTimeout, URLSearchParams });
+  assert.equal(observed, header);
+  assert.equal(set['--header-h'], '89px');
+});
