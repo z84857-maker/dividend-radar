@@ -39,12 +39,26 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: data
-          key: data-${{ github.run_id }}
+          key: data-v2-${{ github.run_number }}-${{ github.run_attempt }}
           restore-keys: data-
+      - name: Check rolling FMP budget
+        id: budget
+        continue-on-error: true
+        env:
+          MATCHED_KEY: ${{ steps.previous.outputs.cache-matched-key }}
+        run: |
+          # A restored data directory alone does not establish remaining quota.
+          node --input-type=module -e '
+            import { prepareWebsiteBudget } from "./src/net.js";
+            const { MATCHED_KEY, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT } = process.env;
+            console.log("allowed=" + prepareWebsiteBudget(MATCHED_KEY, GITHUB_RUN_NUMBER, GITHUB_RUN_ATTEMPT));
+          ' >> "$GITHUB_OUTPUT"
       - name: Build read-only dividend website
         run: |
-          # No restored request ledger means no FMP calls on this run.
-          if [ -z "${{ steps.previous.outputs.cache-matched-key }}" ]; then export FMP_API_KEY=''; fi
+          if [ "${{ steps.budget.outputs.allowed }}" != 'true' ]; then
+            echo "FMP disabled for this build. Using Nasdaq/Yahoo fallbacks."
+            export FMP_API_KEY=''
+          fi
           # Server startup refreshes rankings only on cache miss or a new completed session.
           node src/server.js > server.log 2>&1 &
           pid=$!
@@ -56,11 +70,11 @@ jobs:
           grep 'Provider HTTP attempts' server.log || true
           node scripts/build-website.js
       - name: Save data for the next run
-        if: always()
+        if: always() && github.run_attempt == '1' && steps.budget.outcome == 'success'
         uses: actions/cache/save@v4
         with:
           path: data
-          key: data-${{ github.run_id }}
+          key: data-v2-${{ github.run_number }}-${{ github.run_attempt }}
       - name: Publish to gh-pages
         run: |
           cd site

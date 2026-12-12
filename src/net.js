@@ -47,12 +47,37 @@ export function logRequests() {
   console.log('Provider HTTP attempts', requests);
 }
 
-function reserveFmpCall() {
-  const key = 'website-fmp-budget';
+const budgetKey = 'website-fmp-budget';
+const dayMs = 86400000;
+
+function recentAttempts(now) {
+  const body = readCache(budgetKey)?.body;
+  if (Number.isSafeInteger(body?.blockedUntil) && body.blockedUntil > 0) {
+    return now >= body.blockedUntil ? [] : null;
+  }
+  if (!Array.isArray(body) || !body.every(at => Number.isSafeInteger(at) && at > 0)) return null;
+  return body.filter(at => now - at < dayMs);
+}
+
+export function prepareWebsiteBudget(matchedKey, runNumber, attempt) {
   const now = Date.now();
-  const recent = (readCache(key)?.body || []).filter(at => now - at < 86400000);
-  if (recent.length >= 100) return false;
-  writeCache(key, [...recent, now], new Date(now).toISOString());
+  // A prefix hit may predate a failed save. Require an unbroken chain of first attempts.
+  if (Number(attempt) !== 1) return false;
+  if (matchedKey === `data-v2-${Number(runNumber) - 1}-1`) {
+    const recent = recentAttempts(now);
+    if (recent) return recent.length < 100;
+    if (readCache(budgetKey)?.body?.blockedUntil > now) return false;
+  }
+  // Unknown spend ages out after a full rolling day, even across midnight or DST.
+  writeCache(budgetKey, { blockedUntil: now + dayMs }, new Date(now).toISOString());
+  return false;
+}
+
+function reserveFmpCall() {
+  const now = Date.now();
+  const recent = recentAttempts(now);
+  if (!recent || recent.length >= 100) return false;
+  writeCache(budgetKey, [...recent, now], new Date(now).toISOString());
   return true;
 }
 

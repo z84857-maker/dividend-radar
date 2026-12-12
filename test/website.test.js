@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { marketOpen, lastCompletedSession } from '../src/calendar.js';
 import { websiteUpdates } from '../src/website.js';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -62,6 +62,37 @@ test('website FMP budget counts failed HTTP attempts', async t => {
   process.env.WEBSITE_BUILD = '1';
   t.after(() => rmSync(process.env.DATA_DIR, { recursive: true }));
   const fetch = t.mock.method(globalThis, 'fetch', async () => new Response('', { status: 403 }));
+  const dir = join(process.env.DATA_DIR, 'cache');
+  mkdirSync(dir);
+  const file = join(dir, 'website-fmp-budget.json');
+  for (const invalid of [null, '{', '{"__cache":2,"body":["bad"]}']) {
+    if (invalid) writeFileSync(file, invalid);
+    assert.equal((await fmpGet('dividends', { symbol: 'TEST' })).status, 'rate_limited');
+  }
+  assert.equal(fetch.mock.callCount(), 0);
+  // Synthetic previous run, one expired attempt and one still in the rolling window.
+  writeFileSync(file, JSON.stringify({ __cache: 2, body: [Date.now() - 86400000, Date.now()] }));
   for (let i = 0; i < 101; i++) await fmpGet('dividends', { symbol: 'TEST' });
-  assert.equal(fetch.mock.callCount(), 100);
+  assert.equal(fetch.mock.callCount(), 99);
+});
+
+test('only the immediately preceding website cache can authorize FMP', async t => {
+  const { prepareWebsiteBudget } = await import('../src/net.js');
+  const dir = mkdtempSync(join(tmpdir(), 'radar-'));
+  process.env.DATA_DIR = dir;
+  t.after(() => rmSync(dir, { recursive: true }));
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => now);
+  const previous = 'data-v2-7-1';
+  assert.equal(prepareWebsiteBudget(previous, 8, 1), false); // ledger missing
+  now += 86400000 - 1;
+  assert.equal(prepareWebsiteBudget(previous, 8, 1), false);
+  now++;
+  assert.equal(prepareWebsiteBudget(previous, 8, 1), true);
+  for (const key of ['', 'data-48921009558', 'data-v2-6-1']) {
+    assert.equal(prepareWebsiteBudget(key, 8, 1), false);
+    assert.equal(prepareWebsiteBudget(previous, 8, 1), false);
+    now += 86400000;
+  }
+  assert.equal(prepareWebsiteBudget(previous, 8, 2), false);
 });
