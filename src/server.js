@@ -1,5 +1,6 @@
 // Dividend Radar HTTP server: JSON API + static dashboard + in-process scheduler. Zero dependencies.
 import './env.js';
+import { classifySpecials } from './dividends.js';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -81,7 +82,7 @@ async function api(req, res, url) {
     if (!s) return ok(res, { error: `No data for ${t}. Add it to the watchlist and refresh.` }, 404);
     const det = snaps.__details?.[t] || {};
     // Legacy snapshots and unlabeled providers have no verifiable split basis.
-    const dividends = (s.dividends || []).map(row => ({ ...row, splitAdjusted: row.splitAdjusted ?? null }));
+    const dividends = classifySpecials(s.dividends).map(row => ({ ...row, splitAdjusted: row.splitAdjusted ?? null }));
     const close = s.price?.last ?? s.price?.close;
     return ok(res, {
       snapshot: { ticker: t, name: s.name, dividends, price: { close: Number.isFinite(close) ? close : null, date: s.price?.date ?? null }, inputs: s.inputs, sources: s.sources }, dividend: det.dividend,

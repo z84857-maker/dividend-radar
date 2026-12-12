@@ -8,4 +8,4 @@ export function configError() {
   return missing.length ? `Live mode is requested (DATA_MODE=live) but ${missing.join(' and ')} is not set. Add it to config/settings.env or .env and restart. No live rankings are produced until this is fixed.` : null;
 }
 export const priceSource = () => (process.env.FMP_API_KEY ? 'FMP, with Nasdaq.com and Yahoo fallbacks' : 'Nasdaq.com and Yahoo (unofficial)');
-export const DATA_VERSION = 12; // bump when data parsing changes → server re-fetches on start
+export const DATA_VERSION = 13; // bump when data parsing changes → server re-fetches on start

@@ -1,5 +1,6 @@
 // Dividend picks — five-factor transparent score (yield, payout, free cash flow, consistency, growth).
 // Every helper is pure so the tests can drive it with fixtures.
+import { classifySpecials } from '../dividends.js';
 import { ramp, cagr, round, addDays, daysBetween, closeOn } from '../util.js';
 
 export const FACTOR_LABELS = {
@@ -65,7 +66,8 @@ export function scoreDividend(s, cfg, asOf) {
   const W = cfg.weights;
   const out = { ticker: s.ticker, name: s.name, sector: s.sector, type: s.type, factors: [], flags: [], missing: [], metrics: {} };
 
-  const regs = regularDivs(s.dividends);
+  const dividends = classifySpecials((s.dividends || []).filter(d => d.exDate <= asOf));
+  const regs = regularDivs(dividends);
   const freq = inferFrequency(regs, asOf);
   const rr = runRate(regs, asOf, freq);
   if (!regs.length || !rr) {
@@ -112,7 +114,7 @@ export function scoreDividend(s, cfg, asOf) {
       if (y > R.yield.trapAbove) out.flags.push({ level: 'warn', text: `Yield ${(y * 100).toFixed(1)}% is above the ${(R.yield.trapAbove * 100).toFixed(0)}% trap threshold — check coverage` });
       f.fraction = ramp(y, R.yield.zero, R.yield.full);
       f.value = y;
-      f.details = { annualizedRegularDividend: round(rr, 4), paymentsPerYear: freq, price, attribution, specialsExcluded: specialDivs(s.dividends).map((d) => ({ exDate: d.exDate, amount: d.amount })) };
+      f.details = { annualizedRegularDividend: round(rr, 4), paymentsPerYear: freq, price, attribution, specialsExcluded: specialDivs(dividends).map((d) => ({ exDate: d.exDate, amount: d.amount })) };
       f.rule = `Annualized regular dividend ÷ latest price. ${R.yield.zero * 100}% → 0 pts, ≥${R.yield.full * 100}% → full ${W.yield} pts, linear. Specials excluded.`;
     } else { f.fraction = null; out.missing.push('price'); }
     out.factors.push(f);

@@ -40,15 +40,8 @@ export function splitAdjust(divs, splits) {
   return out;
 }
 
-/** Yahoo doesn't label specials. Flag a payment ≥ 2.5× the median of its neighbours as a likely special (shown in the UI). */
-export function classifySpecials(divs) {
-  return divs.map((d, i) => {
-    const nb = divs.slice(Math.max(0, i - 4), i).concat(divs.slice(i + 1, i + 5)).map((x) => x.amount).sort((a, b) => a - b);
-    const med = nb.length ? nb[Math.floor(nb.length / 2)] : null;
-    const special = med && d.amount >= med * 2.5;
-    return { ...d, kind: special ? 'special' : 'regular', label: special ? 'Likely special (≥2.5× regular amount, inferred)' : null };
-  });
-}
+import { classifySpecials } from '../dividends.js';
+export { classifySpecials };
 
 // ---- polite fetching: cookie + crumb (as yfinance does), one request at a time, retries on 429, 12h cache ----
 import fs from 'node:fs';
