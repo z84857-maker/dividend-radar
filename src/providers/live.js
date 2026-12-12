@@ -5,8 +5,8 @@
 // fetchedAt, note }. Provider failures are never silently turned into "no data": a rate-limited dividend endpoint is
 // 'rate_limited', not an empty dividend history. See src/net.js for statuses, timeouts, retries and cache windows.
 //
-// Design notes borrowed (MIT): XBRL tag fallback chains — dackclup/quantrank; special dividends excluded only on an
-// explicit label — tradermonty/claude-trading-skills.
+// Design notes borrowed (MIT): XBRL tag fallback chains — dackclup/quantrank; explicit special-dividend
+// labels — tradermonty/claude-trading-skills.
 import { addDays, daysBetween, iso } from '../util.js';
 import { fetchStatus, STATUS } from '../net.js';
 import { parseChart } from './yahoo.js';
@@ -48,17 +48,17 @@ const yahooGet = (sym, asOf) => fetchStatus(`https://query1.finance.yahoo.com/v8
 });
 
 // ---------------- prices & dividends (provider chain with statuses) ----------------
-const SPECIAL_WORDS = ['special', 'supplemental', 'one-time', 'one time', 'extra', 'irregular'];
+import { classifySpecials, specialLabel } from '../dividends.js';
 /** Normalize FMP dividend rows. Exported for tests. */
 export function normalizeDividends(rows = []) {
-  return rows.filter((d) => (d.adjDividend ?? d.dividend) > 0).map((d) => {
+  return classifySpecials(rows.filter((d) => (d.adjDividend ?? d.dividend) > 0).map((d) => {
     const tag = `${d.label || ''} ${d.frequency || ''}`.toLowerCase();
-    return { exDate: d.date, payDate: d.paymentDate || null, amount: Number(d.adjDividend ?? d.dividend), splitAdjusted: d.adjDividend != null, kind: SPECIAL_WORDS.some((w) => tag.includes(w)) ? 'special' : 'regular', label: d.frequency || d.label || null };
-  }).sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
+    return { exDate: d.date, payDate: d.paymentDate || null, amount: Number(d.adjDividend ?? d.dividend), splitAdjusted: d.adjDividend != null, kind: specialLabel(tag) ? 'special' : 'regular', label: d.frequency || d.label || null };
+  }).sort((a, b) => (a.exDate < b.exDate ? -1 : 1)));
 }
 const parseFmpHistory = (rows) => (Array.isArray(rows) ? rows : rows?.historical || []).map((x) => ({ d: x.date, o: x.open, h: x.high, l: x.low, c: x.close, v: x.volume })).filter((x) => x.d && x.c > 0).sort((a, b) => (a.d < b.d ? -1 : 1));
 const parseNasdaqHistory = (j) => (j?.data?.tradesTable?.rows || []).map((r) => ({ d: mdy(r.date), o: num$(r.open), h: num$(r.high), l: num$(r.low), c: num$(r.close), v: num$(r.volume) })).filter((x) => x.d && x.c > 0).sort((a, b) => (a.d < b.d ? -1 : 1));
-const parseNasdaqDividends = (j) => (j?.data?.dividends?.rows || []).filter((r) => num$(r.amount) > 0).map((r) => ({ exDate: mdy(r.exOrEffDate), amount: num$(r.amount), kind: /special|extra/i.test(r.type || '') ? 'special' : 'regular', label: r.type || null })).filter((d) => d.exDate).sort((a, b) => (a.exDate < b.exDate ? -1 : 1));
+const parseNasdaqDividends = (j) => classifySpecials((j?.data?.dividends?.rows || []).filter((r) => num$(r.amount) > 0).map((r) => ({ exDate: mdy(r.exOrEffDate), amount: num$(r.amount), label: r.type || null })).filter((d) => d.exDate).sort((a, b) => (a.exDate < b.exDate ? -1 : 1)));
 
 /** Price history through the provider chain. Returns { status, history, source, fetchedAt, note, attempts }. */
 export async function priceHistory(ticker, asOf, { etf = false, days = 560 } = {}) {
@@ -113,7 +113,7 @@ export async function dividendHistory(ticker, { etf = false } = {}) {
   const y = await yahooGet(ticker.replace('.', '-'), new Date().toISOString().slice(0, 10));
   if (y.status === STATUS.OK) {
     let rows = [];
-    try { rows = parseChart(y.data).dividends.map((d) => ({ exDate: d.exDate, payDate: null, amount: d.amount, kind: d.kind || 'regular', label: d.kind === 'special' ? 'likely special (Yahoo does not label specials)' : null })); } catch { rows = []; }
+    try { rows = parseChart(y.data).dividends.map(d => ({ ...d, payDate: null })); } catch { rows = []; }
     if (rows.length) return { status: STATUS.OK, dividends: rows, source: 'yahoo', fetchedAt: y.fetchedAt, note: [y.cacheNote, 'Yahoo Finance dividend events (unofficial; used because FMP and Nasdaq did not answer)'].filter(Boolean).join(' · '), attempts: [...attempts, 'Yahoo: ok'] };
     firstEmpty ||= { source: 'yahoo', fetchedAt: y.fetchedAt };
     attempts.push('Yahoo: empty');
