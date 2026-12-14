@@ -15,6 +15,15 @@ For live mode set `DATA_MODE=live` and `SEC_USER_AGENT` with your name and conta
 - `DATA_MODE=demo npm run demo:advance -- 2` advances up to two sessions toward the latest completed session.
 - `npm run reset` removes the current mode's rankings, pick history and snapshots. Watchlist and weight settings are shared between modes and retained. Use a temporary `DATA_DIR` for experiments.
 
+## Analyze valuation
+
+On the local dividend screen find LMT and choose **Analyze valuation**. In demo mode the ranking is synthetic, while this case uses the separate December 11, 2026 live screen. Lockheed Martin ranked first there and met the operating company and three-year history requirements. Only LMT has reviewed inputs. The static website stays dividend-only.
+
+- The case uses the FMP closing price captured by the app, three fiscal years of SEC statements and the Q3 balance sheet. The [FY2025 release](https://news.lockheedmartin.com/2026-01-29-Lockheed-Martin-Reports-Fourth-Quarter-and-Full-Year-2025-Financial-Results) corroborates sales and operating profit. The [October closing](https://news.lockheedmartin.com/2026-10-26-Lockheed-Martin-Closes-Ultra-Maritime-Acquisition) is outside the balance sheet. No pro forma adjustment is included.
+- The model holds margins, effective tax and reinvestment ratios at three-year means by default. It treats FY2025 as the annual starting run rate and discounts five forward periods at year-end. Terminal cash flow grows year-five UFCF directly. The bridge deducts accrued pension liabilities at book value and uses October 19 common shares.
+- Try `GET /api/valuation/LMT?wacc=0.08`. Rates are decimals. The reverse solver scans growth from −30% to +50% at half-point intervals and bisects the first sign change. It reports a verified match or an unavailable result. Extreme inputs can produce negative values or multiple roots. Sensitivities vary one input at a time and narrow shocks near the terminal spread limit.
+- The app always serves the dated case offline. A new ranking or price does not roll forward the model. Run `node scripts/check-valuation.js` to reconcile 41 inputs against six SEC filings. Immutable filings use the disk cache first and require a configured SEC_USER_AGENT on cache miss. Add `--screen` only with the matching December 11 live data directory to verify the saved rank, price and timestamps. The check never writes model inputs or calls FMP.
+
 ## Scoring
 
 ### Dividend picks (default weights 10 / 25 / 25 / 20 / 20)

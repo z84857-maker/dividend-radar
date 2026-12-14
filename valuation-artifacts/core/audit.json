@@ -1,0 +1,101 @@
+{
+  "injected": {
+    "Historicals!D4": "=Sources!B24*1000",
+    "DCF!B20": "=Sources!B48",
+    "DCF!D11": "=D6+D7-D8+D10",
+    "Peers!E4": "=IFERROR(#REF!-D4,\"Unavailable\")"
+  },
+  "rules": {
+    "Historicals!B4": [
+      "scale",
+      "=Sources!B4"
+    ],
+    "Historicals!C4": [
+      "scale",
+      "=Sources!B14"
+    ],
+    "Historicals!D4": [
+      "scale",
+      "=Sources!B24"
+    ],
+    "DCF!B11": [
+      "working capital",
+      "=B6+B7-B8-B10"
+    ],
+    "DCF!C11": [
+      "working capital",
+      "=C6+C7-C8-C10"
+    ],
+    "DCF!D11": [
+      "working capital",
+      "=D6+D7-D8-D10"
+    ],
+    "DCF!E11": [
+      "working capital",
+      "=E6+E7-E8-E10"
+    ],
+    "DCF!F11": [
+      "working capital",
+      "=F6+F7-F8-F10"
+    ],
+    "DCF!B20": [
+      "shares",
+      "=Sources!B40"
+    ],
+    "Peers!E4": [
+      "reference",
+      "=IFERROR('Reverse DCF'!A42-D4,\"Unavailable\")"
+    ],
+    "Peers!E5": [
+      "reference",
+      "=IFERROR('Reverse DCF'!A42-D5,\"Unavailable\")"
+    ],
+    "Peers!E6": [
+      "reference",
+      "=IFERROR('Reverse DCF'!A42-D6,\"Unavailable\")"
+    ]
+  },
+  "original": [],
+  "test": [
+    {
+      "cell": "Historicals!D4",
+      "check": "scale",
+      "expected": "=Sources!B24",
+      "observed": "=Sources!B24*1000",
+      "impact": "Treating thousands as millions scales the input by 1,000 and distorts projected revenue and cash flow.",
+      "fix": "Restore =Sources!B24"
+    },
+    {
+      "cell": "DCF!D11",
+      "check": "working capital",
+      "expected": "=D6+D7-D8-D10",
+      "observed": "=D6+D7-D8+D10",
+      "impact": "Adding a build instead of subtracting it overstates cash flow by twice the build. A release has the opposite effect.",
+      "fix": "Restore =D6+D7-D8-D10"
+    },
+    {
+      "cell": "DCF!B20",
+      "check": "shares",
+      "expected": "=Sources!B40",
+      "observed": "=Sources!B48",
+      "impact": "Using the older, smaller share count overstates the value of each share for positive equity.",
+      "fix": "Restore =Sources!B40"
+    },
+    {
+      "cell": "Peers!E4",
+      "check": "reference",
+      "expected": "=IFERROR('Reverse DCF'!A42-D4,\"Unavailable\")",
+      "observed": "=IFERROR(#REF!-D4,\"Unavailable\")",
+      "impact": "The comparison loses its source. A missing peer spread cannot establish a valuation premium.",
+      "fix": "Restore =IFERROR('Reverse DCF'!A42-D4,\"Unavailable\")"
+    }
+  ],
+  "benchmark": {
+    "tp": 4,
+    "fp": 0,
+    "fn": 0,
+    "tn": 8,
+    "precision": 1.0,
+    "recall": 1.0
+  }
+}
