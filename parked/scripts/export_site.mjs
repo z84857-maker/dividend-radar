@@ -35,7 +35,7 @@ fs.copyFileSync(path.join(root, 'src/valuation/model.js'), path.join(out, 'lib/m
 let html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8')
   .replace('<html lang="en">', '<html lang="en" data-static="1">')
   .replace('<title>Dividend Radar</title>', '<title>Dividend Radar</title>\n  <meta name="claude:search" content="A U.S. stock research dashboard that ranks companies with fixed, published rules for short-term, long-term, emerging-theme and dividend investors. It includes a valuation workspace with a discounted cash flow model, a reverse DCF that shows the growth the share price implies, an acquisition analysis and an earnings-quality check, with every figure linked to its SEC filing. Read-only snapshot of a stock screener and equity research tool." />')
-  .replace('<div id="demo-banner" hidden>', `<div class="snapshot">Read-only website snapshot of data as of ${asOf}. Source code, Excel model and pitch deck: <a href="https://github.com/z84857-maker/dividend-radar">github.com/z84857-maker/dividend-radar</a></div>\n  <div id="demo-banner" hidden>`);
+  .replace('<div id="demo-banner" hidden>', `<div class="snapshot">Read-only website snapshot of data as of ${asOf}. Source code, Excel model and pitch deck: <a href="https://github.com/z84857/dividend-radar">github.com/z84857/dividend-radar</a></div>\n  <div id="demo-banner" hidden>`);
 write('index.html', html);
 fs.appendFileSync(path.join(out, 'styles.css'), '\n.snapshot{background:#1c1917;color:#e7e5e4;font-size:13px;padding:6px 16px;text-align:center}.snapshot a{color:#fbbf24}\n');
 console.log(`Exported ${pages.length + 1} API answers and ${n} stock pages (as of ${asOf}) to ${out}`);
